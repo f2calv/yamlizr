@@ -214,10 +214,10 @@ configured value.
 4. .NET User Secrets
 5. environment variables
 
-The current checkout supports the local overlay through the shared configuration helper.
+The local overlay uses the published CasCap.Common.Configuration 5.3.0 helper.
 It is gitignored, never loaded from the installed tool directory, and does not enable JSON reload.
-User Secrets override duplicate local values. Published tools gain this behavior after the shared
-helper and consuming CLI are released.
+User Secrets override duplicate local values. Existing command-line and environment-variable
+configuration continues to work without creating a local file.
 
 The [`AzureDevOpsOptions`](src/CasCap.Api.AzureDevOps/Models/AzureDevOpsOptions.cs)
 section supplies connection values. Explicit command options win over configuration; predefined
@@ -389,7 +389,7 @@ and the [script guide](.scripts/README.md) before provisioning fixtures.
 
 ```shell
 dotnet build yamlizr.Release.slnx --configuration Release
-dotnet test --solution yamlizr.Release.slnx --configuration Release --no-build --no-restore --max-parallel-test-modules 1 --filter-not-trait Category=Integration
+dotnet test --solution yamlizr.Release.slnx --configuration Release --no-build --no-restore --max-parallel-test-modules 1 --filter-not-trait Category=Live
 ```
 
 Run these commands from the repository root. The test command runs the credential-free cases on

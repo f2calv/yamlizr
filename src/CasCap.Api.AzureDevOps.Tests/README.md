@@ -46,6 +46,7 @@ can report each reason; guards overlap, so do not sum them as an execution resul
 
 | Reason | Methods | Required configuration |
 | --- | --- | --- |
+| Live execution not explicitly enabled | 8 | `YAMLIZR_RUN_LIVE_TESTS=true`, checked before loading connection settings |
 | No Azure DevOps token configured | 1 | `PAT` for task-catalogue retrieval |
 | No organisation configured | 1 | `OrganisationUri` after the token guard passes |
 | No validation pipeline configured | 6 | All of `PAT`, `OrganisationUri`, `Project`, `ValidationPipelineId`, despite the shorter message |
