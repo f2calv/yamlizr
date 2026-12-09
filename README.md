@@ -210,8 +210,14 @@ configured value.
 
 1. `appsettings.json` alongside the tool
 2. `appsettings.json` in the current working directory
-3. .NET User Secrets
-4. environment variables
+3. optional `appsettings.Local.json` in the current working directory
+4. .NET User Secrets
+5. environment variables
+
+The local overlay uses the published CasCap.Common.Configuration 5.3.0 helper.
+It is gitignored, never loaded from the installed tool directory, and does not enable JSON reload.
+User Secrets override duplicate local values. Existing command-line and environment-variable
+configuration continues to work without creating a local file.
 
 The [`AzureDevOpsOptions`](src/CasCap.Api.AzureDevOps/Models/AzureDevOpsOptions.cs)
 section supplies connection values. Explicit command options win over configuration; predefined
@@ -243,7 +249,8 @@ $env:CasCap__AzureDevOpsOptions__Project = 'ExampleProject'
 yamlizr generate -out "$PWD\out" --create-directory
 ```
 
-Never commit a token. Use User Secrets locally and a secret-backed environment variable in CI.
+Never commit a token. Prefer User Secrets locally, or use the gitignored local overlay for private
+configuration, and use a secret-backed environment variable in CI.
 
 ## Running Inside a Pipeline
 
@@ -382,7 +389,7 @@ and the [script guide](.scripts/README.md) before provisioning fixtures.
 
 ```shell
 dotnet build yamlizr.Release.slnx --configuration Release
-dotnet test --solution yamlizr.Release.slnx --configuration Release --no-build --no-restore --max-parallel-test-modules 1 --filter-not-trait Category=Integration
+dotnet test --solution yamlizr.Release.slnx --configuration Release --no-build --no-restore --max-parallel-test-modules 1 --filter-not-trait Category=Live
 ```
 
 Run these commands from the repository root. The test command runs the credential-free cases on

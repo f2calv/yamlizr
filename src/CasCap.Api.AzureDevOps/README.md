@@ -146,6 +146,7 @@ resulting pipeline and templates. The REST wrapper does not itself perform bulk 
 These are the library's direct runtime dependencies in Release configuration.
 Debug substitutes sibling source projects for the two CasCap.Common packages. The XML reference
 deliberately overrides the older Azure DevOps SDK dependency described above.
+Both CasCap.Common packages use the published 5.3.0 release; no sibling checkout is needed in Release.
 
 ```mermaid
 graph TD

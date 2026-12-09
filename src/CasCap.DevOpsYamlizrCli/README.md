@@ -75,8 +75,14 @@ layers these sources, later sources winning:
 
 1. `appsettings.json` next to the tool
 2. `appsettings.json` in the current working directory
-3. .NET User Secrets
-4. environment variables
+3. optional `appsettings.Local.json` in the current working directory
+4. .NET User Secrets
+5. environment variables
+
+The local overlay uses CasCap.Common.Configuration 5.3.0. It is gitignored and excluded from
+tool packages and publish output; the installed tool directory is not searched for local overrides.
+JSON reload is disabled. User Secrets and environment variables still override the local file,
+so existing configurations need no migration.
 
 The bindable
 [`AzureDevOpsOptions`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Models/AzureDevOpsOptions.cs)
@@ -116,13 +122,16 @@ Never commit a token; container environment values remain inspectable.
 
 ## Dependency Graph
 
-The CLI references the conversion library in this repository and these six runtime packages.
+The CLI references the conversion library in this repository and these seven runtime packages.
+Release consumes the published CasCap.Common.Configuration 5.3.0 package; Debug substitutes its
+sibling source project.
 See the [conversion flow](https://github.com/f2calv/yamlizr/blob/main/README.md#data-flow)
 and the library's own dependency graph for its transitive dependencies.
 
 ```mermaid
 graph TD
   cli([yamlizr]) --> library[CasCap.Api.AzureDevOps]
+  cli --> configuration[CasCap.Common.Configuration]
   cli --> fonts[Figgle.Fonts]
   cli --> command[McMaster.Extensions.CommandLineUtils]
   cli --> hostingcommand[McMaster.Extensions.Hosting.CommandLine]
@@ -132,7 +141,7 @@ graph TD
   classDef owned fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
   classDef published fill:#dcfce7,stroke:#15803d,color:#14532d
   class cli owned
-  class library,fonts,command,hostingcommand,secrets,hosting,progress published
+  class library,configuration,fonts,command,hostingcommand,secrets,hosting,progress published
 ```
 
 The diagram is supplemental; registry renderers may not render Mermaid. See the
