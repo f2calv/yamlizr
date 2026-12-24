@@ -393,14 +393,10 @@ public class YamlPipelineGenerator(
             var jobs = GenReleaseJobs(environment);
             if (jobs.IsNullOrEmpty()) continue;
 
-            //TODO(#374): approvals and gates have no in-document YAML equivalent. The stage needs to
-            //emit a deployment job targeting an Environment, and the checks are configured on that
-            //Environment outside the pipeline. https://github.com/f2calv/yamlizr/issues/374
-            if (HasApprovals(environment))
-                _warnings.Add($"stage '{environment.Name}' has deployment approvals or gates which are not converted, see https://github.com/f2calv/yamlizr/issues/374");
-
             var variables = GenVariables(VariableType.Release, environment);
             var stageName = ToUniqueIdentifier(environment.Name, $"Stage_{stages.Count + 1}", usedStageIds);
+            if (HasApprovals(environment))
+                ConvertToDeploymentJobs(environment, stageName, jobs);
             var stage = new StageAzDO
             {
                 // The release definition names the document, not each stage within it.
@@ -518,6 +514,66 @@ public class YamlPipelineGenerator(
             || environment.PostDeployApprovals?.Approvals?.Any(p => !p.IsAutomated) == true
             || environment.PreDeploymentGates?.Gates?.Count > 0
             || environment.PostDeploymentGates?.Gates?.Count > 0;
+
+    private void ConvertToDeploymentJobs(ReleaseDefinitionEnvironment environment, string environmentName, List<Job> jobs)
+    {
+        var preApprovers = environment.PreDeployApprovals?.Approvals?.Count(approval => !approval.IsAutomated) ?? 0;
+        var postApprovers = environment.PostDeployApprovals?.Approvals?.Count(approval => !approval.IsAutomated) ?? 0;
+        var preGates = DescribeGates(environment.PreDeploymentGates);
+        var postGates = DescribeGates(environment.PostDeploymentGates);
+        _warnings.Add($"environment '{environmentName}': pre-deployment {preApprovers} approver(s), gates: {preGates}; post-deployment {postApprovers} approver(s), gates: {postGates}.");
+        _warnings.Add($"environment '{environmentName}': the pipeline deploys without approval until checks are configured; Azure DevOps may create the environment without checks. Create and verify the environment and its checks before running.");
+        if (postApprovers > 0 || environment.PostDeploymentGates?.Gates?.Count > 0)
+            _warnings.Add($"environment '{environmentName}': post-deployment approvals and gates have no direct equivalent; consider a check before the next stage.");
+
+        var usedJobIds = new HashSet<string>(jobs.Select(job => job.job), StringComparer.OrdinalIgnoreCase);
+        var renamedJobIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var job in jobs)
+        {
+            var jobId = job.job ?? throw new InvalidOperationException("A generated release job has no identifier.");
+            // Azure Pipelines reserves "deploy" as a deployment-job identifier.
+            if (string.Equals(jobId, "deploy", StringComparison.OrdinalIgnoreCase))
+            {
+                var replacement = ToUniqueIdentifier("DeploymentJob", "DeploymentJob", usedJobIds);
+                renamedJobIds.Add(jobId, replacement);
+                jobId = replacement;
+                _warnings.Add($"deployment job '{job.job}' was renamed to '{replacement}'; review job conditions and output references.");
+            }
+            job.deployment = jobId;
+            job.job = null;
+            job.environment = new AzurePipelinesToGitHubActionsConverter.Core.AzurePipelines.Environment { name = environmentName };
+            job.strategy = new Strategy
+            {
+                runOnce = new RunOnce
+                {
+                    deploy = new Deploy
+                    {
+                        steps = [new Step { checkout = "self" }, new Step { download = "none" }, .. job.steps ?? []],
+                    },
+                },
+            };
+            job.steps = null;
+        }
+        foreach (var job in jobs)
+            if (job.dependsOn is not null)
+                job.dependsOn = [.. job.dependsOn.Select(id => renamedJobIds.TryGetValue(id, out var replacement) ? replacement : id)];
+    }
+
+    private string DescribeGates(ReleaseDefinitionGatesStep? gateStep)
+    {
+        if (gateStep?.Gates is not { Count: > 0 } gates) return "none";
+        return string.Join("; ", gates.Select((gate, index) =>
+        {
+            var types = gate.Tasks?.Select(task =>
+                TryParseMajorVersion(task.Version, out var version)
+                && _taskMap.TryGetValue(task.TaskId, out var versions)
+                && versions.TryGetValue(version, out var taskInfo)
+                && !string.IsNullOrWhiteSpace(taskInfo.Name)
+                    ? taskInfo.Name
+                    : $"unknown task type ({task.TaskId})").ToArray();
+            return $"gate {index + 1}: {(types is { Length: > 0 } ? string.Join(", ", types) : "unknown gate type")}";
+        }));
+    }
 
     private List<Job> GenReleaseJobs(ReleaseDefinitionEnvironment environment)
     {

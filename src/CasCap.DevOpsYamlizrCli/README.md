@@ -66,9 +66,13 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
   Collected conversion errors and warnings can still end with `0`: inspect the final summary.
 - Unsupported triggers, artifacts, approvals and gates need manual review. GitHub Actions variable
   groups and job cancellation timeouts also require manual recreation.
-- GitHub Actions conversion fails explicitly for manual or conditional stage start rules and
-  conditional jobs within stages. An older workflow from a previous run can remain in the output
-  directory.
+- For each reported deployment environment, create or inspect it and configure checks before running.
+  Azure DevOps can create a missing environment without checks; deployment jobs do not themselves
+  enforce approvals. Post-deployment checks have no direct equivalent; consider a check before the
+  next stage.
+- GitHub Actions conversion fails explicitly for deployment jobs, manual or conditional stage start
+  rules, and conditional jobs within stages. An older workflow from a previous run can remain in the
+  output directory.
   See the detailed [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
 - There is no automatic generated-YAML preview validation in this command and no CLI-level retry or
   rate limiter. A successful conversion is not proof that a pipeline will deploy correctly.

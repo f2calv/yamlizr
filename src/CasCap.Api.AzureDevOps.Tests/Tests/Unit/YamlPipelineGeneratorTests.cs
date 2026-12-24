@@ -14,6 +14,149 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Generation")]
 public class YamlPipelineGeneratorTests
 {
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public void GenPipeline_ApprovalsAndGates_ProduceDeploymentJobsAndActionableWarnings()
+    {
+        var release = YamlizrTestData.ReleaseDefinitionWithPhases("Prod", "First", "Second");
+        var environment = release.Environments[0];
+        environment.PreDeployApprovals = new ReleaseDefinitionApprovals
+        {
+            Approvals =
+            [
+                new ReleaseDefinitionApprovalStep { IsAutomated = false, Approver = new() { DisplayName = "Private approver" } },
+                new ReleaseDefinitionApprovalStep { IsAutomated = false },
+                new ReleaseDefinitionApprovalStep { IsAutomated = true },
+            ],
+        };
+        environment.PostDeployApprovals = new ReleaseDefinitionApprovals
+        {
+            Approvals = [new ReleaseDefinitionApprovalStep { IsAutomated = false }],
+        };
+        environment.PreDeploymentGates = new ReleaseDefinitionGatesStep
+        {
+            Gates = [new ReleaseDefinitionGate { Tasks = [new WorkflowTask { TaskId = YamlizrTestData.KnownTaskId, Version = "1.*" }] }],
+        };
+        environment.PostDeploymentGates = new ReleaseDefinitionGatesStep
+        {
+            Gates = [new ReleaseDefinitionGate { Tasks = [new WorkflowTask { TaskId = YamlizrTestData.UnknownTaskId, Version = "1.*" }] }],
+        };
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        var stage = Assert.Single(pipeline.Stages);
+        Assert.NotNull(stage.Jobs);
+        Assert.Equal(2, stage.Jobs.Length);
+        Assert.All(stage.Jobs, job =>
+        {
+            Assert.NotNull(job.deployment);
+            Assert.Null(job.job);
+            Assert.Equal("Prod", job.environment?.name);
+            Assert.NotNull(job.strategy?.runOnce?.deploy?.steps);
+            Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.download == "none");
+            Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.checkout == "self");
+            Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.task == "SampleTask@1");
+        });
+        Assert.Equal([stage.Jobs[0].deployment], stage.Jobs[1].dependsOn);
+        var warnings = string.Join("\n", generator.Warnings);
+        Assert.Contains("pre-deployment", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("post-deployment", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("2 approver", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("1 approver", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("SampleTask", warnings);
+        Assert.Contains("unknown", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("no direct equivalent", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("next stage", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("without approval", warnings, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Private approver", warnings);
+        var yaml = pipeline.ToString();
+        Assert.Contains("deployment:", yaml);
+        Assert.Contains("runOnce:", yaml);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public void GenPipeline_AutomatedApprovalsOnly_KeepOrdinaryJobs()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev");
+        release.Environments[0].PreDeployApprovals = new ReleaseDefinitionApprovals
+        {
+            Approvals = [new ReleaseDefinitionApprovalStep { IsAutomated = true }],
+        };
+
+        var pipeline = YamlizrTestData.Generator(release).GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        var job = Assert.Single(Assert.Single(pipeline.Stages).Jobs!);
+        Assert.Null(job.deployment);
+        Assert.NotNull(job.job);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenPipeline_GateWithoutApprovers_StillUsesDeploymentJob(bool postDeployment)
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        var gates = new ReleaseDefinitionGatesStep { Gates = [new ReleaseDefinitionGate { Tasks = [] }] };
+        if (postDeployment) release.Environments[0].PostDeploymentGates = gates;
+        else release.Environments[0].PreDeploymentGates = gates;
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(Assert.Single(Assert.Single(pipeline.Stages).Jobs!).deployment);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("unknown gate type", StringComparison.OrdinalIgnoreCase));
+        if (postDeployment)
+            Assert.Contains(generator.Warnings, warning => warning.Contains("next stage", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public void GenPipeline_ReservedDeploymentJobName_IsRenamedWithoutBreakingDependencies()
+    {
+        var release = YamlizrTestData.ReleaseDefinitionWithPhases("Prod", "deploy", "DeploymentJob");
+        release.Environments[0].PreDeployApprovals = new ReleaseDefinitionApprovals
+        {
+            Approvals = [new ReleaseDefinitionApprovalStep { IsAutomated = false }],
+        };
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        var jobs = Assert.Single(pipeline.Stages).Jobs!;
+        Assert.False(string.Equals("deploy", jobs[0].deployment, StringComparison.OrdinalIgnoreCase));
+        Assert.False(string.Equals(jobs[0].deployment, jobs[1].deployment, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal([jobs[0].deployment], jobs[1].dependsOn);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("renamed", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenPipeline_DeploymentJob_PreservesTaskGroupMode(bool inlineTaskGroups)
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].PreDeployApprovals = new ReleaseDefinitionApprovals
+        {
+            Approvals = [new ReleaseDefinitionApprovalStep { IsAutomated = false }],
+        };
+        var generator = YamlizrTestData.GeneratorWithTaskGroup(inlineTaskGroups, release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        var yaml = pipeline.ToString();
+        Assert.Contains("deployment:", yaml);
+        Assert.Contains(inlineTaskGroups ? "SampleTask@1" : "SampleGroup-v1.yml", yaml);
+    }
+
     // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
     [Theory]
     [InlineData(false)]

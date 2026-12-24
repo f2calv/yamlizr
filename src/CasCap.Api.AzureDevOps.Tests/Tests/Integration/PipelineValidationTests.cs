@@ -167,6 +167,31 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
         Assert.True(result.IsValid, result.Message);
     }
 
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public async Task GeneratedYaml_WithDeploymentEnvironment_IsAccepted()
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var release = YamlizrTestData.ReleaseDefinitionWithPhases("Prod", "deploy", "Second");
+        var environment = release.Environments[0];
+        environment.PreDeployApprovals = new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.ReleaseDefinitionApprovals
+        {
+            Approvals = [new() { IsAutomated = false }],
+        };
+        foreach (var phase in environment.DeployPhases)
+        {
+            phase.WorkflowTasks[0].Version = "2.*";
+            phase.WorkflowTasks[0].Inputs["script"] = "echo hello";
+        }
+        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var pipeline = YamlizrTestData.Generator(release, taskMap).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        Assert.True(result.IsValid, result.Message);
+    }
+
     // https://github.com/f2calv/yamlizr/issues/427
     [Theory]
     [InlineData(false)]

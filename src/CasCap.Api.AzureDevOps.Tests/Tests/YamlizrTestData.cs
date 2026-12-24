@@ -130,8 +130,8 @@ public static class YamlizrTestData
             inlineTaskGroups,
             DeployPhaseTypes.AgentBasedDeployment);
 
-    /// <summary>Creates a build generator with an installed task group containing one installed task.</summary>
-    public static YamlPipelineGenerator GeneratorWithTaskGroup(bool inlineTaskGroups)
+    /// <summary>Creates a generator with an installed task group containing one installed task.</summary>
+    public static YamlPipelineGenerator GeneratorWithTaskGroup(bool inlineTaskGroups, ReleaseDefinition? release = null)
     {
         var groupId = new Guid("22222222-2222-2222-2222-222222222222");
         var group = new TaskGroup
@@ -153,9 +153,11 @@ public static class YamlizrTestData
                 },
             ],
         };
+        if (release is not null)
+            release.Environments[0].DeployPhases[0].WorkflowTasks[0].TaskId = groupId;
         return new YamlPipelineGenerator(
-            BuildDefinition(Step(groupId)),
-            null,
+            release is null ? BuildDefinition(Step(groupId)) : null,
+            release,
             TaskMap(),
             new Dictionary<TaskGroupVersion, TaskGroup> { [new TaskGroupVersion(groupId, 1)] = group },
             new ConcurrentDictionary<TaskGroupVersion, Template>(),

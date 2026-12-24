@@ -98,6 +98,10 @@ For offline definition construction and map shapes, see
   DevOps Server: manual-only stages become disabled conditions requiring YAML edits. Unsupported or
   missing rules are also disabled; GitHub Actions conversion rejects manual or conditional stages
   and conditional jobs within stages.
+- Stages with manual approvals or gates use deployment jobs and report the environment and required
+  checks. Configure those checks separately before running: Azure DevOps can create an environment
+  without them. Post-deployment checks have no direct equivalent; consider a check before the next
+  stage. GitHub Actions conversion rejects deployment jobs rather than silently dropping checks.
 - Preview validation parses YAML without queueing a run. Relative template references resolve
   against the target pipeline's repository; commit templates there or generate with task groups
   inlined. A successful preview does not establish runtime correctness or preserved approvals.

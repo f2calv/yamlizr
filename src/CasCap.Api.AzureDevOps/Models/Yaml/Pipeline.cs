@@ -110,9 +110,12 @@ public class Pipeline
     /// conversion and provide a manual entry point when the generated pipeline has no push trigger.
     /// </remarks>
     /// <returns>The converted YAML, or null when the converter produces no result.</returns>
-    /// <exception cref="NotSupportedException">Thrown when stage or job conditions cannot be preserved safely.</exception>
+    /// <exception cref="NotSupportedException">Thrown when deployment checks or stage/job conditions cannot be preserved safely.</exception>
     public string? ToGitHubActions()
     {
+        if (Jobs?.Any(job => job.deployment is not null) == true
+            || Stages?.Any(stage => stage.Jobs?.Any(job => job.deployment is not null) == true) == true)
+            throw new NotSupportedException("GitHub Actions conversion cannot safely preserve deployment environment checks; convert them manually.");
         if (Stages?.Any(stage => stage.Trigger is not null || stage.Condition is not null) == true)
             throw new NotSupportedException("GitHub Actions conversion cannot safely preserve manual or conditional stage start rules; convert them manually.");
         if (Stages?.Any(stage => stage.Jobs?.Any(job => job.condition is not null
@@ -149,6 +152,7 @@ public class Pipeline
     public override string ToString()
     {
         var serializer = new SerializerBuilder()
+            .WithAttributeOverride<Job>(job => job.deployment, new YamlMemberAttribute { Order = -1 })
             .WithEventEmitter(e => new LiteralMultilineEventEmitter(e))
             .ConfigureDefaultValuesHandling(DefaultValuesHandling.OmitDefaults)
             .DisableAliases()

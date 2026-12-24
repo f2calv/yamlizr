@@ -8,6 +8,47 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Serialization")]
 public class PipelineSerializationTests
 {
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public void GitHubActionsConversion_DeploymentJob_DoesNotDropEnvironmentChecks()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].PreDeployApprovals = new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.ReleaseDefinitionApprovals
+        {
+            Approvals = [new() { IsAutomated = false }],
+        };
+        var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        Assert.Throws<NotSupportedException>(pipeline.ToGitHubActions);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public void ToString_DeploymentJob_EmitsDeploymentAsFirstProperty()
+    {
+        var pipeline = new Pipeline
+        {
+            Stages =
+            [
+                new StageAzDO
+                {
+                    Stage = "Prod",
+                    Jobs = [new Job { deployment = "ReleaseJob", displayName = "Release", environment = new() { name = "Prod" } }],
+                },
+            ],
+        };
+        var yaml = new YamlStream();
+        yaml.Load(new StringReader(pipeline.ToString()));
+
+        var root = Assert.IsType<YamlMappingNode>(yaml.Documents[0].RootNode);
+        var stages = Assert.IsType<YamlSequenceNode>(root.Children[new YamlScalarNode("stages")]);
+        var stage = Assert.IsType<YamlMappingNode>(Assert.Single(stages.Children));
+        var jobs = Assert.IsType<YamlSequenceNode>(stage.Children[new YamlScalarNode("jobs")]);
+        var job = Assert.IsType<YamlMappingNode>(Assert.Single(jobs.Children));
+        Assert.Equal("deployment", Assert.IsType<YamlScalarNode>(job.Children.Keys.First()).Value);
+    }
+
     // https://github.com/f2calv/yamlizr/issues/427
     [Fact]
     public void ToString_EmptyStageDependencies_AreWritten()
