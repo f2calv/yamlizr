@@ -12,7 +12,7 @@ namespace CasCap.Api.AzureDevOps.Tests.Integration;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "Live")]
-public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output)
+public class PipelineValidationTests : TestBase
 {
     private const string NoValidationPipeline =
         "No validation pipeline configured, set CasCap:AzureDevOpsOptions:ValidationPipelineId to the id of yamlizr.test.validation.";
@@ -35,7 +35,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
               displayName: Say hello
             """);
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
         Assert.NotNull(result.FinalYaml);
         Assert.NotEmpty(result.FinalYaml);
     }
@@ -55,8 +55,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
               - script: echo hello
             """);
 
-        Assert.False(result.IsValid);
-        Assert.Contains("invalid name", result.Message, StringComparison.OrdinalIgnoreCase);
+        PreviewAssertions.RejectedForReason(result, "invalid name");
     }
 
     //the generator emitted exactly this until template parameters became a sequence
@@ -72,8 +71,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
             - script: echo ${{ parameters.greeting }}
             """);
 
-        Assert.False(result.IsValid);
-        Assert.Contains("mapping was not expected", result.Message, StringComparison.OrdinalIgnoreCase);
+        PreviewAssertions.RejectedForReason(result, "mapping was not expected");
     }
 
     [Fact]
@@ -106,7 +104,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
               - script: echo three
             """);
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
     }
 
     /// <summary>
@@ -164,7 +162,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
 
         var result = await Validate(pipeline.ToString());
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
     }
 
     // https://github.com/f2calv/yamlizr/issues/374
@@ -189,7 +187,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
 
         var result = await Validate(pipeline.ToString());
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
     }
 
     // https://github.com/f2calv/yamlizr/issues/427
@@ -228,7 +226,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
 
         var result = await Validate(pipeline.ToString());
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
     }
 
     // https://github.com/f2calv/yamlizr/issues/376
@@ -270,7 +268,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
 
         var result = await Validate(pipeline.ToString());
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
     }
 
     private async Task AssertGeneratedYamlIsAccepted(params string[] phaseNames)
@@ -290,7 +288,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
 
         var result = await Validate(yaml);
 
-        Assert.True(result.IsValid, $"{result.Message}{Environment.NewLine}{yaml}");
+        PreviewAssertions.Accepted(result);
     }
 
     private Task<PipelineValidationResult> Validate(string yaml)

@@ -11,6 +11,7 @@ Tests/
 |-- Unit/                     # Self-contained, no external services
 |   |-- YamlPipelineGeneratorTests.cs
 |   |-- PipelineSerializationTests.cs
+|   |-- PreviewAssertionsTests.cs
 |   |-- ProgressReporterTests.cs
 |   `-- TaskCatalogSerializationTests.cs
 `-- Integration/              # Requires a live Azure DevOps organisation
@@ -24,9 +25,9 @@ Tests/
 
 | Suite | Test methods | Expanded cases |
 | --- | --- | --- |
-| Unit | 58 | 87 |
+| Unit | 60 | 89 |
 | Integration | 12 | 15 |
-| **Total** | **70** | **102** |
+| **Total** | **72** | **104** |
 
 Counts are source-declared cases per target framework, not observed execution results. The project
 targets `net10.0` and `net11.0`; use a stable .NET 11 SDK and the selected
@@ -39,6 +40,7 @@ runtime. There are no MemberData providers or untagged test classes.
 | `Category=Generation` | `YamlPipelineGeneratorTests` | Offline; synthetic definitions and task catalogues |
 | `Category=Serialization` | `PipelineSerializationTests`, `TaskCatalogSerializationTests` | Offline; in-memory models and JSON |
 | `Category=Progress` | `ProgressReporterTests` | Offline; in-memory console output |
+| `Category=PreviewDiagnostics` | `PreviewAssertionsTests` | Offline; synthetic preview responses |
 | `Category=Integration`, `Category=Live` | `ApiServiceTests`, `PipelineValidationTests`, `FixtureConversionTests` | Live opt-in and credentials plus organization/project and enabled validation pipeline where needed |
 
 ## Skipped Tests
@@ -107,8 +109,9 @@ The GitHub Actions `ci` workflow also offers a `run-live-tests` dispatch input. 
 read-only live suite using repository secrets and variables in Release configuration; automatic
 CI continues to exclude live tests. The job fails if a required connection setting is absent.
 
-Failure output can contain generated YAML, definition names and server messages. Treat it as
-potentially sensitive. No test provisions the fixture project on your behalf.
+The tests do not deliberately print fixture names, generated YAML or server messages. Treat
+unexpected exception output as potentially sensitive. No test provisions the fixture project on
+your behalf.
 
 ### Inside the Container Build
 

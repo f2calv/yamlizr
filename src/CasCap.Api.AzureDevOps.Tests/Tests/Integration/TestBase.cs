@@ -3,8 +3,7 @@ using CasCap.Common.Extensions;
 using CasCap.Models;
 using CasCap.Services;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CasCap.Api.AzureDevOps.Tests.Integration;
 
@@ -18,7 +17,6 @@ namespace CasCap.Api.AzureDevOps.Tests.Integration;
 /// </remarks>
 public abstract class TestBase : IDisposable
 {
-    private readonly ServiceProvider _serviceProvider;
     private readonly ConfigurationManager _configuration = new();
 
     /// <summary>Azure DevOps connection details resolved from configuration.</summary>
@@ -52,8 +50,7 @@ public abstract class TestBase : IDisposable
         "No Azure DevOps token configured, set CasCap:AzureDevOpsOptions:PAT via user secrets or CasCap__AzureDevOpsOptions__PAT.";
 
     /// <summary>Builds configuration and, when a token is available, the client under test.</summary>
-    /// <param name="output">xUnit sink that test logging is written to.</param>
-    protected TestBase(ITestOutputHelper output)
+    protected TestBase()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("YAMLIZR_RUN_LIVE_TESTS") == "true",
             "Set YAMLIZR_RUN_LIVE_TESTS=true to run against a live Azure DevOps organization.");
@@ -64,24 +61,14 @@ public abstract class TestBase : IDisposable
         Options = configuration.GetSection(AzureDevOpsOptions.ConfigurationSectionName).Get<AzureDevOpsOptions>()
             ?? new AzureDevOpsOptions();
 
-        var services = new ServiceCollection()
-            .AddSingleton<IConfiguration>(configuration)
-            .AddXUnitLogging(output);
-
-        _serviceProvider = services.BuildServiceProvider();
-
         //the token is what IsConfigured tests, so matching on it here is what tells the compiler
         if (Options.PAT is { } pat && !string.IsNullOrWhiteSpace(pat))
-        {
-            var loggerFactory = _serviceProvider.GetRequiredService<ILoggerFactory>();
-            _apiSvc = new ApiService(loggerFactory.CreateLogger<ApiService>(), pat);
-        }
+            _apiSvc = new ApiService(NullLogger<ApiService>.Instance, pat);
     }
 
     /// <inheritdoc/>
     public void Dispose()
     {
-        _serviceProvider.Dispose();
         _configuration.Dispose();
         GC.SuppressFinalize(this);
     }
