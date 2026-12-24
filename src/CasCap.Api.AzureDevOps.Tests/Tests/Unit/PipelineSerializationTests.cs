@@ -7,6 +7,48 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Serialization")]
 public class PipelineSerializationTests
 {
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GitHubActionsConversion_DisabledTriggers_DoNotEnablePushOrPullRequests(bool release)
+    {
+        var generator = release
+            ? YamlizrTestData.Generator(YamlizrTestData.ReleaseDefinition("Dev"), inlineTaskGroups: true)
+            : YamlizrTestData.Generator(
+                YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId)),
+                inlineTaskGroups: true);
+        var pipeline = generator.GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = pipeline.ToGitHubActions();
+
+        Assert.NotNull(result);
+        Assert.False(string.IsNullOrWhiteSpace(result));
+        Assert.Contains("workflow_dispatch", result);
+        Assert.DoesNotContain("push:", result);
+        Assert.DoesNotContain("pull_request:", result);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Fact]
+    public void GitHubActionsConversion_PushTrigger_DoesNotEnablePullRequests()
+    {
+        var build = YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId));
+        var trigger = new Microsoft.TeamFoundation.Build.WebApi.ContinuousIntegrationTrigger();
+        trigger.BranchFilters.Add("+refs/heads/main");
+        build.Triggers.Add(trigger);
+        var pipeline = YamlizrTestData.Generator(build, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = pipeline.ToGitHubActions();
+
+        Assert.NotNull(result);
+        Assert.Contains("push:", result);
+        Assert.Contains("main", result);
+        Assert.DoesNotContain("pull_request:", result);
+    }
+
     [Fact]
     public void ToString_MultilineInput_UsesALiteralBlockScalar()
     {

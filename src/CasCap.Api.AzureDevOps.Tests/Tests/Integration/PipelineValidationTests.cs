@@ -135,6 +135,38 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
         await AssertGeneratedYamlIsAccepted("Agent job", "Agent job", "Agent job");
     }
 
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedYaml_WithoutAutomaticTriggers_IsAccepted(bool release)
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        Pipeline? pipeline;
+        if (release)
+        {
+            var definition = YamlizrTestData.ReleaseDefinition("Dev");
+            var task = definition.Environments[0].DeployPhases[0].WorkflowTasks[0];
+            task.Version = "2.*";
+            task.Inputs["script"] = "echo hello";
+            pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
+        }
+        else
+        {
+            var step = YamlizrTestData.Step(
+                YamlizrTestData.KnownTaskId,
+                versionSpec: "2.*",
+                inputs: new Dictionary<string, string> { ["script"] = "echo hello" });
+            pipeline = YamlizrTestData.Generator(YamlizrTestData.BuildDefinition(step), taskMap).GenPipeline();
+        }
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        Assert.True(result.IsValid, result.Message);
+    }
+
     private async Task AssertGeneratedYamlIsAccepted(params string[] phaseNames)
     {
         //CmdLine really exists, because Azure DevOps rejects a reference to a task it cannot resolve

@@ -73,7 +73,7 @@ public class YamlPipelineGenerator(
     /// <exception cref="InvalidOperationException">Thrown when neither or both of a build and a release were supplied.</exception>
     public Pipeline? GenPipeline()
     {
-        var pipeline = new Pipeline();
+        var pipeline = new Pipeline { DisableImpliedTrigger = true, DisableImpliedPr = true };
         var stages = new List<StageAzDO>();
         var jobs = new List<Job>();
         var steps = new List<Step>();
@@ -101,6 +101,8 @@ public class YamlPipelineGenerator(
         }
         else if (_build is null && _release is not null)//create release pipeline
         {
+            if (!Release.Triggers.IsNullOrEmpty())
+                _warnings.Add($"{Release.Triggers.Count} release trigger(s) of type {string.Join(", ", Release.Triggers.Select(p => p.TriggerType))} are not converted; add them manually, see https://github.com/f2calv/yamlizr/issues/182");
             var releaseVariables = GenVariables(VariableType.Release);
             pipeline.Variables = releaseVariables.IsNullOrEmpty() ? null : releaseVariables;
             var releaseStages = GenReleaseStages();
@@ -216,10 +218,10 @@ public class YamlPipelineGenerator(
         if (Build.Triggers.IsNullOrEmpty()) return null;
         //TODO(#182): only continuous integration triggers are converted; pull request, scheduled and
         //build-completion triggers are skipped. https://github.com/f2calv/yamlizr/issues/182
-        var unconverted = Build.Triggers.Where(p => p.TriggerType != DefinitionTriggerType.ContinuousIntegration).ToList();
-        if (!unconverted.IsNullOrEmpty())
-            _warnings.Add($"{unconverted.Count} trigger(s) of type {string.Join(", ", unconverted.Select(p => p.TriggerType).Distinct())} are not converted, see https://github.com/f2calv/yamlizr/issues/182");
         var trig = Build.Triggers.OfType<ContinuousIntegrationTrigger>().FirstOrDefault();
+        var unconverted = Build.Triggers.Where(p => !ReferenceEquals(p, trig)).ToList();
+        if (!unconverted.IsNullOrEmpty())
+            _warnings.Add($"{unconverted.Count} trigger(s) of type {string.Join(", ", unconverted.Select(p => p.TriggerType))} are not converted; add them manually, see https://github.com/f2calv/yamlizr/issues/182");
         if (trig is null) return null;
 
         var trigger = new TriggerAzDO { batch = trig.BatchChanges };

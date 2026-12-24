@@ -12,6 +12,93 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Generation")]
 public class YamlPipelineGeneratorTests
 {
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void GenPipeline_WithoutPushTrigger_DisablesImpliedTriggers(bool release, bool inlineTaskGroups)
+    {
+        var generator = release
+            ? YamlizrTestData.Generator(YamlizrTestData.ReleaseDefinition("Dev"), inlineTaskGroups: inlineTaskGroups)
+            : YamlizrTestData.Generator(YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId)), inlineTaskGroups: inlineTaskGroups);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        var yaml = pipeline.ToString();
+        Assert.Contains("trigger: none", yaml);
+        Assert.Contains("pr: none", yaml);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenPipeline_TaskGroup_PreservesDisabledTriggers(bool inlineTaskGroups)
+    {
+        var pipeline = YamlizrTestData.GeneratorWithTaskGroup(inlineTaskGroups).GenPipeline();
+
+        Assert.NotNull(pipeline);
+        var yaml = pipeline.ToString();
+        Assert.Contains("trigger: none", yaml);
+        Assert.Contains("pr: none", yaml);
+        Assert.Contains(inlineTaskGroups ? "SampleTask@1" : "SampleGroup-v1.yml", yaml);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Fact]
+    public void GenPipeline_BuildWithUnconvertedTriggers_WarnsAndDisablesImpliedTriggers()
+    {
+        var build = YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId));
+        build.Triggers.Add(new ScheduleTrigger());
+        build.Triggers.Add(new Microsoft.TeamFoundation.Build.WebApi.PullRequestTrigger());
+        var generator = YamlizrTestData.Generator(build);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("Schedule") && warning.Contains("PullRequest"));
+        Assert.Contains("trigger: none", pipeline.ToString());
+        Assert.Contains("pr: none", pipeline.ToString());
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Fact]
+    public void GenPipeline_ReleaseWithUnconvertedTriggers_ReportsTheirTypes()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev");
+        release.Triggers =
+        [
+            new ArtifactSourceTrigger(),
+            new ScheduledReleaseTrigger(),
+        ];
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("ArtifactSource") && warning.Contains("Schedule"));
+        Assert.Contains("trigger: none", pipeline.ToString());
+        Assert.Contains("pr: none", pipeline.ToString());
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Fact]
+    public void GenPipeline_AdditionalPushTriggers_AreReported()
+    {
+        var build = YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId));
+        build.Triggers.Add(new ContinuousIntegrationTrigger());
+        build.Triggers.Add(new ContinuousIntegrationTrigger());
+        var generator = YamlizrTestData.Generator(build);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("1 trigger(s)") && warning.Contains("ContinuousIntegration"));
+    }
+
     [Fact]
     public void GenPipeline_TriggerFilters_PreserveWireValues()
     {
@@ -27,6 +114,12 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Trigger);
+        Assert.Contains("pr: none", pipeline.ToString());
+        Assert.DoesNotContain("trigger: none", pipeline.ToString());
+        Assert.Contains("branches:", pipeline.ToString());
+        Assert.Contains("archive/*", pipeline.ToString());
+        Assert.Contains("paths:", pipeline.ToString());
+        Assert.Contains("docs/*", pipeline.ToString());
         Assert.True(pipeline.Trigger.batch);
         Assert.NotNull(pipeline.Trigger.branches);
         Assert.Equal(["main"], pipeline.Trigger.branches.include);

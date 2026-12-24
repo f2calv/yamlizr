@@ -2,6 +2,7 @@ using AzurePipelinesToGitHubActionsConverter.Core.AzurePipelines;
 using CasCap.Models;
 using CasCap.Utilities;
 using Microsoft.TeamFoundation.Build.WebApi;
+using Microsoft.TeamFoundation.DistributedTask.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts;
 using System.Collections.Concurrent;
@@ -118,7 +119,7 @@ public static class YamlizrTestData
     }
 
     /// <summary>Creates a generator over a build definition with no task groups or variable groups.</summary>
-    public static YamlPipelineGenerator Generator(BuildDefinition build, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null)
+    public static YamlPipelineGenerator Generator(BuildDefinition build, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null, bool inlineTaskGroups = false)
         => new(
             build,
             null,
@@ -126,8 +127,42 @@ public static class YamlizrTestData
             [],
             new ConcurrentDictionary<TaskGroupVersion, Template>(),
             [],
-            inlineTaskGroups: false,
+            inlineTaskGroups,
             DeployPhaseTypes.AgentBasedDeployment);
+
+    /// <summary>Creates a build generator with an installed task group containing one installed task.</summary>
+    public static YamlPipelineGenerator GeneratorWithTaskGroup(bool inlineTaskGroups)
+    {
+        var groupId = new Guid("22222222-2222-2222-2222-222222222222");
+        var group = new TaskGroup
+        {
+            Id = groupId,
+            Name = "SampleGroup",
+            Version = new Microsoft.TeamFoundation.DistributedTask.WebApi.TaskVersion { Major = 1 },
+            Tasks =
+            [
+                new TaskGroupStep
+                {
+                    DisplayName = "group step",
+                    Enabled = true,
+                    Task = new Microsoft.TeamFoundation.DistributedTask.WebApi.TaskDefinitionReference
+                    {
+                        Id = KnownTaskId,
+                        VersionSpec = "1.*",
+                    },
+                },
+            ],
+        };
+        return new YamlPipelineGenerator(
+            BuildDefinition(Step(groupId)),
+            null,
+            TaskMap(),
+            new Dictionary<TaskGroupVersion, TaskGroup> { [new TaskGroupVersion(groupId, 1)] = group },
+            new ConcurrentDictionary<TaskGroupVersion, Template>(),
+            [],
+            inlineTaskGroups,
+            DeployPhaseTypes.AgentBasedDeployment);
+    }
 
     /// <summary>Builds a classic release definition with one agent-based deploy phase per named environment.</summary>
     /// <param name="environmentNames">Environment names, in rank order.</param>
@@ -227,7 +262,7 @@ public static class YamlizrTestData
     }
 
     /// <summary>Creates a generator over a release definition with no task groups or variable groups.</summary>
-    public static YamlPipelineGenerator Generator(ReleaseDefinition release, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null)
+    public static YamlPipelineGenerator Generator(ReleaseDefinition release, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null, bool inlineTaskGroups = false)
         => new(
             null,
             release,
@@ -235,6 +270,6 @@ public static class YamlizrTestData
             [],
             new ConcurrentDictionary<TaskGroupVersion, Template>(),
             [],
-            inlineTaskGroups: false,
+            inlineTaskGroups,
             DeployPhaseTypes.AgentBasedDeployment);
 }

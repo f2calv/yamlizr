@@ -1,4 +1,7 @@
+using AzurePipelinesToGitHubActionsConverter.Core;
 using CasCap.Utilities;
+using System.Globalization;
+using YamlDotNet.RepresentationModel;
 
 namespace CasCap.Models;
 
@@ -30,12 +33,28 @@ public class Pipeline
     public Resources? Resources { get; set; }
 
     /// <summary>Continuous integration trigger.</summary>
-    [YamlMember(Alias = "trigger")]
+    [YamlIgnore]
     public TriggerAzDO? Trigger { get; set; }
 
     /// <summary>Pull request trigger.</summary>
-    [YamlMember(Alias = "pr")]
+    [YamlIgnore]
     public TriggerAzDO? Pr { get; set; }
+
+    /// <summary>Emit <c>trigger: none</c> when no continuous integration trigger is supplied.</summary>
+    [YamlIgnore]
+    public bool DisableImpliedTrigger { get; set; }
+
+    /// <summary>Emit <c>pr: none</c> when no pull request trigger is supplied.</summary>
+    [YamlIgnore]
+    public bool DisableImpliedPr { get; set; }
+
+    /// <summary>Continuous integration trigger in its Azure Pipelines scalar-or-mapping form.</summary>
+    [YamlMember(Alias = "trigger")]
+    public object? SerializedTrigger => Trigger is not null ? Trigger : DisableImpliedTrigger ? "none" : null;
+
+    /// <summary>Pull request trigger in its Azure Pipelines scalar-or-mapping form.</summary>
+    [YamlMember(Alias = "pr")]
+    public object? SerializedPr => Pr is not null ? Pr : DisableImpliedPr ? "none" : null;
 
     /// <summary>Scheduled triggers.</summary>
     [YamlMember(Alias = "schedules")]
@@ -69,6 +88,30 @@ public class Pipeline
     /// <summary>Service containers available to the run.</summary>
     [YamlMember(Alias = "services")]
     public Dictionary<string, string>? Services { get; set; }
+
+    /// <summary>Converts this pipeline to a GitHub Actions workflow.</summary>
+    /// <remarks>
+    /// The external converter treats <c>none</c> as a branch name. Remove disabled triggers before
+    /// conversion and provide a manual entry point when the generated pipeline has no push trigger.
+    /// </remarks>
+    /// <returns>The converted YAML, or null when the converter produces no result.</returns>
+    public string? ToGitHubActions()
+    {
+        var yaml = new YamlStream();
+        using (var reader = new StringReader(ToString()))
+            yaml.Load(reader);
+
+        var root = (YamlMappingNode)yaml.Documents[0].RootNode;
+        if (DisableImpliedTrigger && Trigger is null)
+            root.Children.Remove(new YamlScalarNode("trigger"));
+        if (DisableImpliedPr && Pr is null)
+            root.Children.Remove(new YamlScalarNode("pr"));
+
+        using var writer = new StringWriter(CultureInfo.InvariantCulture);
+        yaml.Save(writer, assignAnchors: false);
+        return new Conversion(false).ConvertAzurePipelineToGitHubAction(
+            writer.ToString(), addWorkFlowDispatch: DisableImpliedTrigger && Trigger is null)?.actionsYaml;
+    }
 
     /// <summary>Serialises this pipeline to Azure Pipelines YAML.</summary>
     /// <remarks>

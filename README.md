@@ -343,7 +343,7 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Job condition, timeout and cancel timeout | ✅ | |
 | Agent queue | ✅ | Becomes the pipeline `pool`. |
 | Continuous integration trigger | ✅ | Including branch and path include/exclude filters, and batching. |
-| Pull request, scheduled and build completion triggers | ❌ | Reported in the run summary. |
+| Pull request, scheduled and build completion triggers | ❌ | Reported in the run summary for manual recreation. `pr: none` prevents implied pull request runs. |
 | Server and deployment group phases | ❌ | Only agent phases are converted. |
 | A definition with exactly one job | ⚠️ | Flattened to a bare step list, dropping a non-default job condition, see [issue #376](https://github.com/f2calv/yamlizr/issues/376). |
 
@@ -355,6 +355,7 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Deploy phases matching `--phasetype` | ✅ | Defaults to `AgentBasedDeployment`. |
 | Job `dependsOn` within a stage | ✅ | Sequential, in rank order. |
 | Job condition, timeout and cancel timeout | ✅ | |
+| Release triggers | ❌ | Reported in the run summary for manual recreation. Generated releases use `trigger: none` and `pr: none`. |
 | Stage `dependsOn` | ❌ | Classic stage dependencies and conditions are not mapped. With no explicit dependency, Azure Pipelines runs stages sequentially in declaration order, not according to the classic graph. |
 | Release artifacts | ❌ | A generated release pipeline therefore has no inputs. |
 | Pre- and post-deployment approvals and gates | ❌ | Detected and reported, but not converted, see [issue #374](https://github.com/f2calv/yamlizr/issues/374). A generated release pipeline deploys straight through where the classic definition had a gate. |
@@ -379,6 +380,10 @@ Azure Pipelines' [default stage ordering](https://learn.microsoft.com/en-us/azur
 is sequential; the CLI's warning describing stages as concurrent should not be taken as the execution
 contract. Also re-supply secret values and service connections in the destination rather than assuming
 they were exported or migrated.
+
+Builds without a converted continuous integration trigger use `trigger: none`. GitHub Actions
+conversion omits disabled push and pull request events and adds `workflow_dispatch` when there is
+no converted push trigger. Inspect the converted workflow and recreate unsupported triggers manually.
 
 ## Development
 

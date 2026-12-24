@@ -1,4 +1,3 @@
-using AzurePipelinesToGitHubActionsConverter.Core;
 using CasCap.Common.Extensions;
 using CasCap.Models;
 using CasCap.Utilities;
@@ -328,10 +327,6 @@ internal class GenerateCommand(
         //environment stages, connecting the two definitions via the Azure DevOps artifact.
         //https://github.com/f2calv/yamlizr/issues/182
 
-        //new-up Sam Smith's library
-        //https://github.com/samsmithnz/AzurePipelinesToGitHubActionsConverter
-        var conversion = new Conversion(false);
-
         var fileCounter = 0;
 
         //5) persist build stage to disk
@@ -418,11 +413,11 @@ internal class GenerateCommand(
             if (GitHubActions)
                 try
                 {
-                    var gitHubYAML = conversion.ConvertAzurePipelineToGitHubAction(azureDevOpsYAML);
-                    if (gitHubYAML is not null && !string.IsNullOrWhiteSpace(gitHubYAML.actionsYaml))
+                    var gitHubYAML = pipeline.ToGitHubActions();
+                    if (!string.IsNullOrWhiteSpace(gitHubYAML))
                     {
                         var gitHubDefPath = Path.Combine(gitHubPath, filename);
-                        File.WriteAllText(gitHubDefPath, gitHubYAML.actionsYaml);
+                        File.WriteAllText(gitHubDefPath, gitHubYAML);
                         count++;
                     }
                 }

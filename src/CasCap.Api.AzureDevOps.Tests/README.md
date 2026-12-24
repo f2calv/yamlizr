@@ -23,9 +23,9 @@ Tests/
 
 | Suite | Test methods | Expanded cases |
 | --- | --- | --- |
-| Unit | 23 | 34 |
-| Integration | 8 | 8 |
-| **Total** | **31** | **42** |
+| Unit | 30 | 46 |
+| Integration | 9 | 10 |
+| **Total** | **39** | **56** |
 
 Counts are source-declared cases per target framework, not observed execution results. The project
 targets `net10.0` and `net11.0`; use a stable .NET 11 SDK and the selected
@@ -46,10 +46,10 @@ can report each reason; guards overlap, so do not sum them as an execution resul
 
 | Reason | Methods | Required configuration |
 | --- | --- | --- |
-| Live execution not explicitly enabled | 8 | `YAMLIZR_RUN_LIVE_TESTS=true`, checked before loading connection settings |
+| Live execution not explicitly enabled | 9 | `YAMLIZR_RUN_LIVE_TESTS=true`, checked before loading connection settings |
 | No Azure DevOps token configured | 1 | `PAT` for task-catalogue retrieval |
 | No organisation configured | 1 | `OrganisationUri` after the token guard passes |
-| No validation pipeline configured | 6 | All of `PAT`, `OrganisationUri`, `Project`, `ValidationPipelineId`, despite the shorter message |
+| No validation pipeline configured | 7 | All of `PAT`, `OrganisationUri`, `Project`, `ValidationPipelineId`, despite the shorter message |
 | No fixture organisation configured | 1 | All four fields above, plus accessible fixture definitions to make the test useful |
 
 [`TestBase`](Tests/Integration/TestBase.cs) uses the shared Tests-environment loader: required
@@ -100,6 +100,10 @@ environment variables. Use an existing enabled YAML validation pipeline and the 
 prefix; do not publish its resolved ID or project details. The test harness reads only the regular
 options configuration, not the CLI's `SYSTEM_*` fallback variables. Select live tests with
 `--filter-trait Category=Live` and set `YAMLIZR_RUN_LIVE_TESTS=true`.
+
+The GitHub Actions `ci` workflow also offers a `run-live-tests` dispatch input. It runs the
+read-only live suite using repository secrets and variables in Release configuration; automatic
+CI continues to exclude live tests. The job fails if a required connection setting is absent.
 
 Failure output can contain generated YAML, definition names and server messages. Treat it as
 potentially sensitive. No test provisions the fixture project on your behalf.
