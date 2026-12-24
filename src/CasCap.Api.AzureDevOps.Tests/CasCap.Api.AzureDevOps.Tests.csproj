@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CasCap.Api.AzureDevOps\CasCap.Api.AzureDevOps.csproj" />
+    <ProjectReference Include="..\CasCap.DevOpsYamlizrCli\CasCap.DevOpsYamlizrCli.csproj" />
   </ItemGroup>
 
 </Project>

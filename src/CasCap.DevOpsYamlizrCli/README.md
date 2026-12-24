@@ -76,6 +76,7 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
   See the detailed [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
 - There is no automatic generated-YAML preview validation in this command and no CLI-level retry or
   rate limiter. A successful conversion is not proof that a pipeline will deploy correctly.
+- Progress is reported as periodic plain-text lines suitable for terminals and redirected logs.
 
 ## Configuration
 
@@ -131,7 +132,7 @@ Never commit a token; container environment values remain inspectable.
 
 ## Dependency Graph
 
-The CLI references the conversion library in this repository and these seven runtime packages.
+The CLI references the conversion library in this repository and these six runtime packages.
 Release consumes the published CasCap.Common.Configuration 5.3.0 package; Debug substitutes its
 sibling source project.
 See the [conversion flow](https://github.com/f2calv/yamlizr/blob/main/README.md#data-flow)
@@ -146,11 +147,10 @@ graph TD
   cli --> hostingcommand[McMaster.Extensions.Hosting.CommandLine]
   cli --> secrets[Microsoft.Extensions.Configuration.UserSecrets]
   cli --> hosting[Microsoft.Extensions.Hosting]
-  cli --> progress[ShellProgressBar]
   classDef owned fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
   classDef published fill:#dcfce7,stroke:#15803d,color:#14532d
   class cli owned
-  class library,configuration,fonts,command,hostingcommand,secrets,hosting,progress published
+  class library,configuration,fonts,command,hostingcommand,secrets,hosting published
 ```
 
 The diagram is supplemental; registry renderers may not render Mermaid. See the

@@ -20,7 +20,6 @@
     <PackageReference Include="McMaster.Extensions.Hosting.CommandLine" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
-    <PackageReference Include="ShellProgressBar" />
   </ItemGroup>
 
   <ItemGroup>
@@ -31,6 +30,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CasCap.Api.AzureDevOps\CasCap.Api.AzureDevOps.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CasCap.Api.AzureDevOps.Tests" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(Configuration)'!='Release'">

@@ -11,6 +11,7 @@ Tests/
 |-- Unit/                     # Self-contained, no external services
 |   |-- YamlPipelineGeneratorTests.cs
 |   |-- PipelineSerializationTests.cs
+|   |-- ProgressReporterTests.cs
 |   `-- TaskCatalogSerializationTests.cs
 `-- Integration/              # Requires a live Azure DevOps organisation
     |-- TestBase.cs                 # Shared configuration, logging and service setup
@@ -23,9 +24,9 @@ Tests/
 
 | Suite | Test methods | Expanded cases |
 | --- | --- | --- |
-| Unit | 56 | 85 |
+| Unit | 58 | 87 |
 | Integration | 12 | 15 |
-| **Total** | **68** | **100** |
+| **Total** | **70** | **102** |
 
 Counts are source-declared cases per target framework, not observed execution results. The project
 targets `net10.0` and `net11.0`; use a stable .NET 11 SDK and the selected
@@ -37,6 +38,7 @@ runtime. There are no MemberData providers or untagged test classes.
 | --- | --- | --- |
 | `Category=Generation` | `YamlPipelineGeneratorTests` | Offline; synthetic definitions and task catalogues |
 | `Category=Serialization` | `PipelineSerializationTests`, `TaskCatalogSerializationTests` | Offline; in-memory models and JSON |
+| `Category=Progress` | `ProgressReporterTests` | Offline; in-memory console output |
 | `Category=Integration`, `Category=Live` | `ApiServiceTests`, `PipelineValidationTests`, `FixtureConversionTests` | Live opt-in and credentials plus organization/project and enabled validation pipeline where needed |
 
 ## Skipped Tests
