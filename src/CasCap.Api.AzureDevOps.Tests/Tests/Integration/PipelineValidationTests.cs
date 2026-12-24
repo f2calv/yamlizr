@@ -167,6 +167,45 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
         Assert.True(result.IsValid, result.Message);
     }
 
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedYaml_WithReleaseStartRules_IsAccepted(bool targetServer)
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Test", "FanIn", "Manual", "Blocked");
+        var conditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.EnvironmentState;
+        release.Environments[2].Conditions =
+        [
+            new() { ConditionType = conditionType, Name = "Dev", Value = "4" },
+            new() { ConditionType = conditionType, Name = "Test", Value = "4" },
+        ];
+        release.Environments[3].Conditions = [];
+        release.Environments[4].Conditions =
+        [
+            new()
+            {
+                ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.Artifact,
+                Name = "sample",
+                Value = "main",
+            },
+        ];
+        foreach (var environment in release.Environments)
+        {
+            var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)environment.DeployPhases[0];
+            phase.WorkflowTasks[0].Version = "2.*";
+            phase.WorkflowTasks[0].Inputs["script"] = "echo hello";
+        }
+        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var pipeline = YamlizrTestData.Generator(release, taskMap, targetServer: targetServer).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        Assert.True(result.IsValid, result.Message);
+    }
+
     // https://github.com/f2calv/yamlizr/issues/376
     [Theory]
     [InlineData(false)]

@@ -48,6 +48,9 @@ internal class GenerateCommand(
     [Option("--githubactions", Description = "Convert to GitHub Actions (also forces inline to true) [default: false]")]
     public bool GitHubActions { get; }
 
+    [Option("--target-server", Description = "Generate Azure DevOps Server-compatible stage start rules [default: Azure DevOps Services].")]
+    public bool TargetServer { get; }
+
     [Option("--create-directory", Description = "Create the destination directory if it does not exist [default: false]")]
     public bool CreateDirectory { get; }
 
@@ -305,7 +308,8 @@ internal class GenerateCommand(
                     taskGroupTemplateMap,
                     variableGroupMap,
                     InlineTaskGroups,
-                    PhaseType
+                    PhaseType,
+                    TargetServer
                     );
 
                 var pipeline = generator.GenPipeline();
@@ -422,6 +426,10 @@ internal class GenerateCommand(
                         File.WriteAllText(gitHubDefPath, gitHubYAML);
                         count++;
                     }
+                }
+                catch (NotSupportedException ex)
+                {
+                    errors.Enqueue($"definition id {Id} '{Name}' GitHub Actions conversion failed: {ex.Message} An older workflow file may still exist.");
                 }
                 catch (Exception ex)
                 {

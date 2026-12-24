@@ -94,6 +94,10 @@ For offline definition construction and map shapes, see
   Actions conversion omits disabled events and adds a manual trigger if no push trigger was converted.
   `GetGitHubActionsWarnings()` reports variable groups and job cancellation timeouts that require
   manual recreation; the converted workflow also includes these warnings.
+- Release stage dependencies are retained. Pass `targetServer: true` to the generator for Azure
+  DevOps Server: manual-only stages become disabled conditions requiring YAML edits. Unsupported or
+  missing rules are also disabled; GitHub Actions conversion rejects manual or conditional stages
+  and conditional jobs within stages.
 - Preview validation parses YAML without queueing a run. Relative template references resolve
   against the target pipeline's repository; commit templates there or generate with task groups
   inlined. A successful preview does not establish runtime correctness or preserved approvals.

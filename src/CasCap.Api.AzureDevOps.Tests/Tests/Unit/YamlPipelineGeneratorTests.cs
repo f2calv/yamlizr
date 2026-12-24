@@ -5,6 +5,7 @@ using Microsoft.TeamFoundation.Build.WebApi;
 using Microsoft.TeamFoundation.DistributedTask.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts;
+using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions;
 using System.Collections.Concurrent;
 
 namespace CasCap.Api.AzureDevOps.Tests.Unit;
@@ -13,6 +14,176 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Generation")]
 public class YamlPipelineGeneratorTests
 {
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenPipeline_ReleaseStartRules_KeepParallelSequentialAndFanInDependencies(bool inlineTaskGroups)
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Test", "Staging", "Prod");
+        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" }];
+        release.Environments[1].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" }];
+        release.Environments[2].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Dev", Value = "4" }];
+        release.Environments[3].Conditions =
+        [
+            new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Test", Value = "4" },
+            new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Staging", Value = "4" },
+        ];
+        var generator = YamlizrTestData.Generator(release, inlineTaskGroups: inlineTaskGroups);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Equal(4, pipeline.Stages.Length);
+        Assert.Empty(pipeline.Stages[0].DependsOn!);
+        Assert.Empty(pipeline.Stages[1].DependsOn!);
+        Assert.Equal(["Dev"], pipeline.Stages[2].DependsOn!);
+        Assert.Equal(["Test", "Staging"], pipeline.Stages[3].DependsOn!);
+        Assert.DoesNotContain(generator.Warnings, warning => warning.Contains("concurrently"));
+        Assert.Contains("dependsOn: []", pipeline.ToString());
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenPipeline_ManualOnlyStage_DoesNotStartAutomatically(bool server)
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].Conditions = [];
+        var generator = YamlizrTestData.Generator(release, targetServer: server);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Single(pipeline.Stages);
+        var yaml = pipeline.ToString();
+        Assert.Contains(server ? "condition: eq(1, 0)" : "trigger: manual", yaml);
+        if (server) Assert.Contains(generator.Warnings, warning => warning.Contains("edit", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Fact]
+    public void GenPipeline_UnsupportedArtifactCondition_FailsClosed()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].Conditions =
+        [
+            new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" },
+            new Condition { ConditionType = ConditionType.Artifact, Name = "sample", Value = "main" },
+        ];
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("Artifact", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Theory]
+    [InlineData("missing", "4")]
+    [InlineData("Dev", "8")]
+    public void GenPipeline_UnconvertibleStageDependency_FailsClosed(string dependency, string status)
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Prod");
+        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" }];
+        release.Environments[1].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = dependency, Value = status }];
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Equal("eq(1, 0)", pipeline.Stages[1].Condition);
+        Assert.NotEmpty(generator.Warnings);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Fact]
+    public void GenPipeline_CyclicStageDependencies_FailClosed()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Prod");
+        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Prod", Value = "4" }];
+        release.Environments[1].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Dev", Value = "4" }];
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.All(pipeline.Stages, stage => Assert.Equal("eq(1, 0)", stage.Condition));
+        Assert.Contains(generator.Warnings, warning => warning.Contains("cycl", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GenPipeline_AdditionalEnvironmentStartRules_FailClosed(bool schedule)
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        if (schedule)
+            release.Environments[0].Schedules = [new ReleaseSchedule()];
+        else
+            release.Environments[0].EnvironmentTriggers = [new EnvironmentTrigger()];
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
+        Assert.Contains(generator.Warnings, warning =>
+            warning.Contains(schedule ? "schedule" : "trigger", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Fact]
+    public void GenPipeline_MissingStageStartRules_FailsClosed()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].Conditions = null;
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("missing", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Fact]
+    public void GenPipeline_StageIdentifiersAfterSanitization_RemainUniqueAndReferenced()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Test env", "Test-env", "Prod");
+        release.Environments[2].Conditions =
+        [
+            new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Test env", Value = "4" },
+            new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Test-env", Value = "4" },
+        ];
+        var pipeline = YamlizrTestData.Generator(release).GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        var ids = pipeline.Stages.Take(2).Select(stage => stage.Stage).ToArray();
+        Assert.Equal(2, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(ids, pipeline.Stages[2].DependsOn);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
+    [Fact]
+    public void GenPipeline_AmbiguousStageDependency_FailsClosed()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "DEV", "Prod");
+        release.Environments[2].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Dev", Value = "4" }];
+        var generator = YamlizrTestData.Generator(release);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline?.Stages);
+        Assert.Equal("eq(1, 0)", pipeline.Stages[2].Condition);
+        Assert.Contains(generator.Warnings, warning => warning.Contains("unresolved", StringComparison.OrdinalIgnoreCase));
+    }
+
     // https://github.com/f2calv/yamlizr/issues/376, reported by @dipaklazycoder in #211.
     [Theory]
     [InlineData(false, "always()", 0, 0)]
@@ -47,8 +218,9 @@ public class YamlPipelineGeneratorTests
         var pipeline = generator.GenPipeline();
 
         Assert.NotNull(pipeline);
-        Assert.NotNull(pipeline.Jobs);
-        var job = Assert.Single(pipeline.Jobs);
+        var jobs = release ? Assert.Single(Assert.IsType<StageAzDO[]>(pipeline.Stages)).Jobs : pipeline.Jobs;
+        Assert.NotNull(jobs);
+        var job = Assert.Single(jobs);
         Assert.Equal(condition, job.condition);
         Assert.Equal(timeout, job.timeoutInMinutes);
         Assert.Equal(cancelTimeout, job.cancelTimeoutInMinutes);
@@ -86,7 +258,7 @@ public class YamlPipelineGeneratorTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void GenPipeline_SingleJobWithoutSettings_KeepsShortOutput(bool release)
+    public void GenPipeline_SingleJobWithoutSettings_KeepsRequiredStructure(bool release)
     {
         var generator = release
             ? YamlizrTestData.Generator(YamlizrTestData.ReleaseDefinition("Dev"))
@@ -95,10 +267,18 @@ public class YamlPipelineGeneratorTests
         var pipeline = generator.GenPipeline();
 
         Assert.NotNull(pipeline);
-        Assert.Null(pipeline.Stages);
-        Assert.Null(pipeline.Jobs);
-        Assert.NotNull(pipeline.Steps);
-        Assert.Single(pipeline.Steps);
+        if (release)
+        {
+            var stage = Assert.Single(Assert.IsType<StageAzDO[]>(pipeline.Stages));
+            Assert.Empty(stage.DependsOn!);
+            Assert.Single(Assert.Single(stage.Jobs!).steps!);
+        }
+        else
+        {
+            Assert.Null(pipeline.Stages);
+            Assert.Null(pipeline.Jobs);
+            Assert.Single(pipeline.Steps!);
+        }
     }
 
     // https://github.com/f2calv/yamlizr/issues/428
@@ -456,9 +636,10 @@ public class YamlPipelineGeneratorTests
         var pipeline = YamlizrTestData.Generator(definition).GenPipeline();
 
         Assert.NotNull(pipeline);
-        Assert.NotNull(pipeline.Jobs);
-        Assert.Equal(["Agent_job", "Agent_job_1"], pipeline.Jobs.Select(p => p.job));
-        Assert.Equal(["Agent_job"], pipeline.Jobs[1].dependsOn);
+        var jobs = Assert.Single(Assert.IsType<StageAzDO[]>(pipeline.Stages)).Jobs;
+        Assert.NotNull(jobs);
+        Assert.Equal(["Agent_job", "Agent_job_1"], jobs.Select(p => p.job));
+        Assert.Equal(["Agent_job"], jobs[1].dependsOn);
     }
 
     //the README claims a deploy phase of another type is reported, and nothing asserted the warning
@@ -470,9 +651,9 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        //only the agent phase survives, so the sole remaining job is flattened to steps
         Assert.NotNull(pipeline);
-        Assert.NotNull(pipeline.Steps);
+        var stage = Assert.Single(Assert.IsType<StageAzDO[]>(pipeline.Stages));
+        Assert.Single(Assert.Single(stage.Jobs!).steps!);
         Assert.Contains(generator.Warnings, p =>
             p.Contains("deploy phase(s) that are not") && p.Contains("AgentBasedDeployment"));
     }

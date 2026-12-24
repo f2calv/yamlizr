@@ -179,7 +179,7 @@ public static class YamlizrTestData
 
     /// <summary>Builds a classic release definition with one environment carrying a deploy phase per supplied name.</summary>
     /// <remarks>
-    /// With no job-specific settings, the sole stage and job are flattened to a bare step list.
+    /// The environment starts when the release is created.
     /// </remarks>
     /// <param name="environmentName">Environment name, emitted as the stage.</param>
     /// <param name="phaseNames">Deploy phase names, in rank order.</param>
@@ -203,6 +203,15 @@ public static class YamlizrTestData
             DeployPhases = [],
             Variables = new Dictionary<string, ConfigurationVariableValue>(),
             VariableGroups = [],
+            Conditions =
+            [
+                new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.Condition
+                {
+                    ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.Event,
+                    Name = "ReleaseStarted",
+                    Value = "",
+                },
+            ],
         };
 
         var phaseRank = 1;
@@ -265,7 +274,8 @@ public static class YamlizrTestData
         ReleaseDefinition release,
         Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null,
         bool inlineTaskGroups = false,
-        Dictionary<int, VariableGroup>? variableGroupMap = null)
+        Dictionary<int, VariableGroup>? variableGroupMap = null,
+        bool targetServer = false)
         => new(
             null,
             release,
@@ -274,5 +284,6 @@ public static class YamlizrTestData
             new ConcurrentDictionary<TaskGroupVersion, Template>(),
             variableGroupMap ?? [],
             inlineTaskGroups,
-            DeployPhaseTypes.AgentBasedDeployment);
+            DeployPhaseTypes.AgentBasedDeployment,
+            targetServer);
 }

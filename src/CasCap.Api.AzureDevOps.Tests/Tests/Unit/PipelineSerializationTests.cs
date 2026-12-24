@@ -1,5 +1,6 @@
 using AzurePipelinesToGitHubActionsConverter.Core.AzurePipelines;
 using CasCap.Models;
+using YamlDotNet.RepresentationModel;
 
 namespace CasCap.Api.AzureDevOps.Tests.Unit;
 
@@ -7,6 +8,103 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Serialization")]
 public class PipelineSerializationTests
 {
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Fact]
+    public void ToString_EmptyStageDependencies_AreWritten()
+    {
+        var pipeline = new Pipeline { Stages = [new StageAzDO { Stage = "Dev", DependsOn = [], Jobs = [] }] };
+
+        Assert.Contains("dependsOn: []", pipeline.ToString());
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Fact]
+    public void GitHubActionsConversion_ManualStage_IsNotSilentlyEnabled()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].Conditions = [];
+        var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var error = Assert.Throws<NotSupportedException>(pipeline.ToGitHubActions);
+
+        Assert.Contains("manual", error.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Fact]
+    public void GitHubActionsConversion_DisabledStageWithUnconditionalJob_IsRejected()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Prod");
+        release.Environments[0].Conditions = null;
+        var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)release.Environments[0].DeployPhases[0];
+        phase.DeploymentInput.Condition = "always()";
+        var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        Assert.Throws<NotSupportedException>(pipeline.ToGitHubActions);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Fact]
+    public void GitHubActionsConversion_UnconditionalJobCannotBypassStageDependency()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Prod");
+        release.Environments[1].Conditions =
+        [
+            new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.Condition
+            {
+                ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.EnvironmentState,
+                Name = "Dev",
+                Value = "4",
+            },
+        ];
+        var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)release.Environments[1].DeployPhases[0];
+        phase.DeploymentInput.Condition = "always()";
+        var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        Assert.Throws<NotSupportedException>(pipeline.ToGitHubActions);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Fact]
+    public void GitHubActionsConversion_StageDependency_IsNotLost()
+    {
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Test", "Prod");
+        release.Environments[0] = YamlizrTestData.ReleaseDefinitionWithPhases("Dev", "Agent job", "Second job").Environments[0];
+        release.Environments[2].Conditions =
+        [
+            new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.Condition
+            {
+                ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.EnvironmentState,
+                Name = "Dev",
+                Value = "4",
+            },
+            new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.Condition
+            {
+                ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.EnvironmentState,
+                Name = "Test",
+                Value = "4",
+            },
+        ];
+        var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = pipeline.ToGitHubActions();
+
+        Assert.NotNull(result);
+        var yaml = new YamlStream();
+        yaml.Load(new StringReader(result));
+        var root = Assert.IsType<YamlMappingNode>(yaml.Documents[0].RootNode);
+        var jobs = Assert.IsType<YamlMappingNode>(root.Children[new YamlScalarNode("jobs")]);
+        var prod = Assert.IsType<YamlMappingNode>(jobs.Children[new YamlScalarNode("Prod_Stage_Agent_job")]);
+        var needs = Assert.IsType<YamlSequenceNode>(prod.Children[new YamlScalarNode("needs")]);
+        Assert.Equal(
+            ["Dev_Stage_Agent_job", "Dev_Stage_Second_job", "Test_Stage_Agent_job"],
+            needs.Children.Cast<YamlScalarNode>().Select(node => node.Value).Order());
+    }
+
     // https://github.com/f2calv/yamlizr/issues/376
     [Fact]
     public void GitHubActionsConversion_UnsupportedJobAndStageSettings_AreReported()

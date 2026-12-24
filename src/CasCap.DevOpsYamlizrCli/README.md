@@ -51,6 +51,7 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
 | `--phasetype` | Release phase type, default `AgentBasedDeployment`; other enum choices are not a fidelity guarantee. |
 | `--inline` | Expands task groups into the calling job instead of separate template files. |
 | `--githubactions` | Also converts to GitHub Actions; forces task groups inline. |
+| `--target-server` | Targets Azure DevOps Server; manual-only stages are disabled until their YAML is edited. |
 | `--parallelism` | Parallel conversion; definition retrieval and output already use parallel loops. |
 
 ## Behavior and Limits
@@ -65,6 +66,9 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
   Collected conversion errors and warnings can still end with `0`: inspect the final summary.
 - Unsupported triggers, artifacts, approvals and gates need manual review. GitHub Actions variable
   groups and job cancellation timeouts also require manual recreation.
+- GitHub Actions conversion fails explicitly for manual or conditional stage start rules and
+  conditional jobs within stages. An older workflow from a previous run can remain in the output
+  directory.
   See the detailed [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
 - There is no automatic generated-YAML preview validation in this command and no CLI-level retry or
   rate limiter. A successful conversion is not proof that a pipeline will deploy correctly.

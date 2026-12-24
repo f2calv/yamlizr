@@ -110,8 +110,15 @@ public class Pipeline
     /// conversion and provide a manual entry point when the generated pipeline has no push trigger.
     /// </remarks>
     /// <returns>The converted YAML, or null when the converter produces no result.</returns>
+    /// <exception cref="NotSupportedException">Thrown when stage or job conditions cannot be preserved safely.</exception>
     public string? ToGitHubActions()
     {
+        if (Stages?.Any(stage => stage.Trigger is not null || stage.Condition is not null) == true)
+            throw new NotSupportedException("GitHub Actions conversion cannot safely preserve manual or conditional stage start rules; convert them manually.");
+        if (Stages?.Any(stage => stage.Jobs?.Any(job => job.condition is not null
+            && !job.condition.Equals("succeeded()", StringComparison.OrdinalIgnoreCase)) == true) == true)
+            throw new NotSupportedException("GitHub Actions conversion cannot safely preserve conditional jobs within stages; convert them manually.");
+
         var yaml = new YamlStream();
         using (var reader = new StringReader(ToString()))
             yaml.Load(reader);

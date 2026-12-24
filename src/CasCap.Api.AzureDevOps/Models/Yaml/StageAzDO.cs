@@ -23,6 +23,10 @@ public class StageAzDO
     [YamlMember(Alias = "condition")]
     public string? Condition { get; set; }
 
+    /// <summary>Optional stage trigger; <c>manual</c> is supported by Azure DevOps Services.</summary>
+    [YamlMember(Alias = "trigger")]
+    public string? Trigger { get; set; }
+
     /// <summary>Stage-scoped variables, including linked variable groups.</summary>
     /// <remarks>
     /// A <see cref="List{T}"/> of <see cref="Variable"/> rather than a name and value dictionary,

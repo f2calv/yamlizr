@@ -23,9 +23,9 @@ Tests/
 
 | Suite | Test methods | Expanded cases |
 | --- | --- | --- |
-| Unit | 35 | 58 |
-| Integration | 10 | 12 |
-| **Total** | **45** | **70** |
+| Unit | 49 | 76 |
+| Integration | 11 | 14 |
+| **Total** | **60** | **90** |
 
 Counts are source-declared cases per target framework, not observed execution results. The project
 targets `net10.0` and `net11.0`; use a stable .NET 11 SDK and the selected
@@ -46,10 +46,10 @@ can report each reason; guards overlap, so do not sum them as an execution resul
 
 | Reason | Methods | Required configuration |
 | --- | --- | --- |
-| Live execution not explicitly enabled | 10 | `YAMLIZR_RUN_LIVE_TESTS=true`, checked before loading connection settings |
+| Live execution not explicitly enabled | 11 | `YAMLIZR_RUN_LIVE_TESTS=true`, checked before loading connection settings |
 | No Azure DevOps token configured | 1 | `PAT` for task-catalogue retrieval |
 | No organisation configured | 1 | `OrganisationUri` after the token guard passes |
-| No validation pipeline configured | 8 | All of `PAT`, `OrganisationUri`, `Project`, `ValidationPipelineId`, despite the shorter message |
+| No validation pipeline configured | 9 | All of `PAT`, `OrganisationUri`, `Project`, `ValidationPipelineId`, despite the shorter message |
 | No fixture organisation configured | 1 | All four fields above, plus accessible fixture definitions to make the test useful |
 
 [`TestBase`](Tests/Integration/TestBase.cs) uses the shared Tests-environment loader: required

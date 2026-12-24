@@ -4,6 +4,7 @@ using Microsoft.TeamFoundation.Build.WebApi;
 using Microsoft.TeamFoundation.DistributedTask.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts;
+using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions;
 using Semver;
 using System.Collections.Concurrent;
 using System.Text;
@@ -29,7 +30,8 @@ public class YamlPipelineGenerator(
     ConcurrentDictionary<TaskGroupVersion, Template> taskGroupTemplateMap,
     Dictionary<int, Microsoft.TeamFoundation.DistributedTask.WebApi.VariableGroup> variableGroupMap,
     bool inlineTaskGroups,
-    DeployPhaseTypes phaseType)
+    DeployPhaseTypes phaseType,
+    bool targetServer = false)
 {
     private readonly BuildDefinition? _build = build;
     private readonly ReleaseDefinition? _release = release;
@@ -45,6 +47,7 @@ public class YamlPipelineGenerator(
     private readonly Dictionary<int, Microsoft.TeamFoundation.DistributedTask.WebApi.VariableGroup> _variableGroupMap = variableGroupMap;
     private readonly bool _inlineTaskGroups = inlineTaskGroups;
     private readonly DeployPhaseTypes _phaseType = phaseType;
+    private readonly bool _targetServer = targetServer;
 
     private readonly string _templatesFolder = "AzureDevOpsTaskGroups";
 
@@ -123,6 +126,7 @@ public class YamlPipelineGenerator(
     private static bool CanFlattenStage(StageAzDO stage)
         => stage.DependsOn is null
             && stage.Condition is null
+            && stage.Trigger is null
             && stage.Variables.IsNullOrEmpty()
             && stage.Pool is null;
 
@@ -382,7 +386,8 @@ public class YamlPipelineGenerator(
         if (!Release.Artifacts.IsNullOrEmpty())
             _warnings.Add($"{Release.Artifacts.Count} release artifact(s) are not converted, see https://github.com/f2calv/yamlizr/issues/182");
 
-        var stages = new List<StageAzDO>();
+        var stages = new List<(ReleaseDefinitionEnvironment environment, StageAzDO stage)>();
+        var usedStageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var environment in Release.Environments)
         {
             var jobs = GenReleaseJobs(environment);
@@ -394,11 +399,8 @@ public class YamlPipelineGenerator(
             if (HasApprovals(environment))
                 _warnings.Add($"stage '{environment.Name}' has deployment approvals or gates which are not converted, see https://github.com/f2calv/yamlizr/issues/374");
 
-            //TODO(#182): environment.Conditions carries the classic stage trigger, including
-            //artifact and environment dependencies, which should become stage dependsOn/condition.
-            //https://github.com/f2calv/yamlizr/issues/182
             var variables = GenVariables(VariableType.Release, environment);
-            var stageName = ToIdentifier(environment.Name, $"Stage_{stages.Count + 1}");
+            var stageName = ToUniqueIdentifier(environment.Name, $"Stage_{stages.Count + 1}", usedStageIds);
             var stage = new StageAzDO
             {
                 // The release definition names the document, not each stage within it.
@@ -407,11 +409,107 @@ public class YamlPipelineGenerator(
                 Stage = stageName,
                 Variables = variables.IsNullOrEmpty() ? null : variables,
             };
-            stages.Add(stage);
+            stages.Add((environment, stage));
         }
-        if (stages.Count > 1)
-            _warnings.Add($"{stages.Count} stages were generated without dependsOn, so they will run concurrently rather than in the classic environment order, see https://github.com/f2calv/yamlizr/issues/182");
-        return stages.IsNullOrEmpty() ? null : [.. stages];
+        var stageNames = stages
+            .Where(item => !string.IsNullOrWhiteSpace(item.environment.Name))
+            .GroupBy(item => item.environment.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().stage.Stage!, StringComparer.OrdinalIgnoreCase);
+        foreach (var (environment, stage) in stages)
+            ApplyReleaseStartRule(environment, stage, stageNames);
+
+        var stageById = stages.ToDictionary(item => item.stage.Stage!, item => item.stage, StringComparer.OrdinalIgnoreCase);
+        var cyclicStages = stages.Select(item => item.stage)
+            .Where(stage => DependsOnStage(stage, stage.Stage!, stageById, []))
+            .ToArray();
+        foreach (var stage in cyclicStages)
+            DisableStage(stage, "cyclic stage dependencies");
+
+        return stages.IsNullOrEmpty() ? null : [.. stages.Select(item => item.stage)];
+    }
+
+    private void ApplyReleaseStartRule(
+        ReleaseDefinitionEnvironment environment,
+        StageAzDO stage,
+        Dictionary<string, string> stageNames)
+    {
+        if (environment.Schedules?.Count > 0 || environment.EnvironmentTriggers?.Count > 0)
+        {
+            DisableStage(stage, "unsupported stage schedule or environment trigger");
+            return;
+        }
+
+        var conditions = environment.Conditions;
+        if (conditions is null)
+        {
+            DisableStage(stage, "missing stage start rules");
+            return;
+        }
+        if (conditions.Count == 0)
+        {
+            stage.DependsOn = [];
+            if (_targetServer)
+                DisableStage(stage, "manual-only stages are not supported on Azure DevOps Server");
+            else
+                stage.Trigger = "manual";
+            return;
+        }
+
+        if (conditions.Count == 1
+            && conditions[0].ConditionType == ConditionType.Event
+            && string.Equals(conditions[0].Name, "ReleaseStarted", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrEmpty(conditions[0].Value))
+        {
+            stage.DependsOn = [];
+            return;
+        }
+
+        var nonDependency = conditions.FirstOrDefault(condition => condition.ConditionType is not (ConditionType.EnvironmentState or ConditionType.Event))
+            ?? conditions.FirstOrDefault(condition => condition.ConditionType != ConditionType.EnvironmentState);
+        if (nonDependency is not null)
+        {
+            DisableStage(stage, $"unsupported or mixed {nonDependency.ConditionType} stage start rule");
+            return;
+        }
+
+        var dependencies = new List<string>();
+        foreach (var condition in conditions)
+        {
+            if (condition.ConditionType != ConditionType.EnvironmentState
+                || condition.Value != "4"
+                || string.IsNullOrWhiteSpace(condition.Name)
+                || !stageNames.TryGetValue(condition.Name, out var dependency))
+            {
+                DisableStage(stage, $"unsupported or unresolved {condition.ConditionType} stage start rule");
+                return;
+            }
+            if (!dependencies.Contains(dependency, StringComparer.OrdinalIgnoreCase))
+                dependencies.Add(dependency);
+        }
+        stage.DependsOn = [.. dependencies];
+    }
+
+    private void DisableStage(StageAzDO stage, string reason)
+    {
+        stage.DependsOn = [];
+        stage.Condition = "eq(1, 0)";
+        stage.Trigger = null;
+        _warnings.Add($"stage '{stage.DisplayName}' is disabled because of {reason}; edit its YAML start rule before enabling it, see https://github.com/f2calv/yamlizr/issues/427");
+    }
+
+    private static bool DependsOnStage(
+        StageAzDO stage,
+        string target,
+        Dictionary<string, StageAzDO> stages,
+        HashSet<string> visited)
+    {
+        foreach (var dependency in stage.DependsOn ?? [])
+            if (string.Equals(dependency, target, StringComparison.OrdinalIgnoreCase)
+                || visited.Add(dependency) && stages.TryGetValue(dependency, out var next)
+                    && DependsOnStage(next, target, stages, visited))
+                return true;
+        return false;
     }
 
     private static bool HasApprovals(ReleaseDefinitionEnvironment environment)
