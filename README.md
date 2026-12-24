@@ -345,7 +345,7 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Continuous integration trigger | ✅ | Including branch and path include/exclude filters, and batching. |
 | Pull request, scheduled and build completion triggers | ❌ | Reported in the run summary for manual recreation. `pr: none` prevents implied pull request runs. |
 | Server and deployment group phases | ❌ | Only agent phases are converted. |
-| A definition with exactly one job | ⚠️ | Flattened to a bare step list, dropping a non-default job condition, see [issue #376](https://github.com/f2calv/yamlizr/issues/376). |
+| A definition with exactly one job | ✅ | Retains a job when its settings cannot be represented by a bare step list. |
 
 ### Release Definitions
 
@@ -360,7 +360,7 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Release artifacts | ❌ | A generated release pipeline therefore has no inputs. |
 | Pre- and post-deployment approvals and gates | ❌ | Detected and reported, but not converted, see [issue #374](https://github.com/f2calv/yamlizr/issues/374). A generated release pipeline deploys straight through where the classic definition had a gate. |
 | Deploy phases other than `--phasetype` | ❌ | Reported per stage. |
-| A definition with exactly one stage | ⚠️ | Flattened, dropping stage-level variables and variable groups, see [issue #376](https://github.com/f2calv/yamlizr/issues/376). |
+| A definition with exactly one stage | ✅ | Retains the stage when its settings cannot be represented without it. |
 
 ### Steps, Variables and Task Groups
 
@@ -371,7 +371,7 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Task group parameters | ✅ | Become template parameters. |
 | Variables | ✅ | Pipeline, stage and environment scope. |
 | Variable groups | ✅ | Emitted as a `group` reference. |
-| GitHub Actions workflows | ✅ | With `--githubactions`, via [AzurePipelinesToGitHubActionsConverter](https://github.com/samsmithnz/AzurePipelinesToGitHubActionsConverter). |
+| GitHub Actions workflows | ⚠️ | With `--githubactions`, via [AzurePipelinesToGitHubActionsConverter](https://github.com/samsmithnz/AzurePipelinesToGitHubActionsConverter). Variable groups and job cancellation timeouts need manual recreation; warnings appear in the workflow and summary. |
 | Steps referencing an extension not installed in the organisation | ❌ | Reported by display name and task id. |
 | Steps whose task version cannot be parsed | ❌ | Reported by display name and task id. |
 | Combined build plus release multi-stage pipelines | ❌ | Build and release definitions are emitted as separate files. |

@@ -63,7 +63,8 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
   from earlier runs are not removed. Treat generated YAML and logs as potentially sensitive.
 - Missing credentials, invalid organization URI, project lookup and connection failures return `1`.
   Collected conversion errors and warnings can still end with `0`: inspect the final summary.
-- Unsupported triggers, artifacts, approvals, gates and flattening losses need manual review.
+- Unsupported triggers, artifacts, approvals and gates need manual review. GitHub Actions variable
+  groups and job cancellation timeouts also require manual recreation.
   See the detailed [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
 - There is no automatic generated-YAML preview validation in this command and no CLI-level retry or
   rate limiter. A successful conversion is not proof that a pipeline will deploy correctly.

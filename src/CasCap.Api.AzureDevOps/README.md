@@ -86,12 +86,14 @@ For offline definition construction and map shapes, see
   `InvalidOperationException` instead of the shared `GenericException`; update any catch targeting
   `GenericException`.
 - Generated YAML is **not production ready**. Unsupported triggers, artifacts, approvals and gates
-  need manual work; flattening can discard stage/job settings. Review the
+  need manual work. Single-stage and single-job output retains settings that prevent flattening. Review the
   [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
   Warnings do not establish semantic equivalence.
 - Generated builds without a continuous integration trigger and all releases disable implied push
   triggers; generated builds and releases also disable implied pull request triggers. The GitHub
   Actions conversion omits disabled events and adds a manual trigger if no push trigger was converted.
+  `GetGitHubActionsWarnings()` reports variable groups and job cancellation timeouts that require
+  manual recreation; the converted workflow also includes these warnings.
 - Preview validation parses YAML without queueing a run. Relative template references resolve
   against the target pipeline's repository; commit templates there or generate with task groups
   inlined. A successful preview does not establish runtime correctness or preserved approvals.

@@ -89,6 +89,21 @@ public class Pipeline
     [YamlMember(Alias = "services")]
     public Dictionary<string, string>? Services { get; set; }
 
+    /// <summary>Reports settings the GitHub Actions converter cannot preserve.</summary>
+    /// <returns>Warnings to include in the conversion summary.</returns>
+    public IReadOnlyList<string> GetGitHubActionsWarnings()
+    {
+        var warnings = new List<string>();
+        var jobs = (Jobs ?? []).Concat((Stages ?? []).SelectMany(stage => stage.Jobs ?? []));
+        if (Variables?.Any(variable => variable.group is not null) == true
+            || Stages?.Any(stage => stage.Variables?.Any(variable => variable.group is not null) == true) == true)
+            warnings.Add("GitHub Actions conversion does not import Azure DevOps variable groups; generated group entries are not usable. Recreate their values manually.");
+
+        if (jobs.Any(job => job.cancelTimeoutInMinutes != 0))
+            warnings.Add("GitHub Actions conversion does not preserve the Azure DevOps job cancellation timeout.");
+        return warnings;
+    }
+
     /// <summary>Converts this pipeline to a GitHub Actions workflow.</summary>
     /// <remarks>
     /// The external converter treats <c>none</c> as a branch name. Remove disabled triggers before
@@ -109,8 +124,11 @@ public class Pipeline
 
         using var writer = new StringWriter(CultureInfo.InvariantCulture);
         yaml.Save(writer, assignAnchors: false);
-        return new Conversion(false).ConvertAzurePipelineToGitHubAction(
+        var result = new Conversion(false).ConvertAzurePipelineToGitHubAction(
             writer.ToString(), addWorkFlowDispatch: DisableImpliedTrigger && Trigger is null)?.actionsYaml;
+        if (string.IsNullOrWhiteSpace(result)) return result;
+        var warnings = GetGitHubActionsWarnings();
+        return string.Concat(warnings.Select(warning => $"# WARNING: {warning}{System.Environment.NewLine}")) + result;
     }
 
     /// <summary>Serialises this pipeline to Azure Pipelines YAML.</summary>

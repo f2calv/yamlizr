@@ -416,6 +416,8 @@ internal class GenerateCommand(
                     var gitHubYAML = pipeline.ToGitHubActions();
                     if (!string.IsNullOrWhiteSpace(gitHubYAML))
                     {
+                        foreach (var warning in pipeline.GetGitHubActionsWarnings())
+                            warnings.Enqueue($"definition id {Id} '{Name}': {warning}");
                         var gitHubDefPath = Path.Combine(gitHubPath, filename);
                         File.WriteAllText(gitHubDefPath, gitHubYAML);
                         count++;

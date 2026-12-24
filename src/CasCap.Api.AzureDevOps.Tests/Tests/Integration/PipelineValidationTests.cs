@@ -167,6 +167,48 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
         Assert.True(result.IsValid, result.Message);
     }
 
+    // https://github.com/f2calv/yamlizr/issues/376
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedYaml_WithSingleJobSettings_IsAccepted(bool release)
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        Pipeline? pipeline;
+        if (release)
+        {
+            var definition = YamlizrTestData.ReleaseDefinition("Dev");
+            var environment = definition.Environments[0];
+            environment.Variables["sample"] = new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.ConfigurationVariableValue { Value = "value" };
+            var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)environment.DeployPhases[0];
+            phase.DeploymentInput.Condition = "always()";
+            phase.DeploymentInput.TimeoutInMinutes = 30;
+            phase.DeploymentInput.JobCancelTimeoutInMinutes = 5;
+            phase.WorkflowTasks[0].Version = "2.*";
+            phase.WorkflowTasks[0].Inputs["script"] = "echo hello";
+            pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
+        }
+        else
+        {
+            var step = YamlizrTestData.Step(
+                YamlizrTestData.KnownTaskId,
+                versionSpec: "2.*",
+                inputs: new Dictionary<string, string> { ["script"] = "echo hello" });
+            var definition = YamlizrTestData.BuildDefinition(step);
+            var phase = ((Microsoft.TeamFoundation.Build.WebApi.DesignerProcess)definition.Process).Phases[0];
+            phase.Condition = "always()";
+            phase.JobTimeoutInMinutes = 30;
+            phase.JobCancelTimeoutInMinutes = 5;
+            pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
+        }
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        Assert.True(result.IsValid, result.Message);
+    }
+
     private async Task AssertGeneratedYamlIsAccepted(params string[] phaseNames)
     {
         //CmdLine really exists, because Azure DevOps rejects a reference to a task it cannot resolve

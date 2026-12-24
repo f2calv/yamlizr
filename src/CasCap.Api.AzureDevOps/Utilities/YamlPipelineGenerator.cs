@@ -64,10 +64,9 @@ public class YamlPipelineGenerator(
 
     /// <summary>Converts the definition supplied to the constructor.</summary>
     /// <remarks>
-    /// The result is flattened to the simplest shape that fits, because the schema rejects a document
-    /// mixing them: several stages become <see cref="Pipeline.Stages"/>, a single stage with several
-    /// jobs becomes <see cref="Pipeline.Jobs"/>, and a single job becomes <see cref="Pipeline.Steps"/>.
-    /// Flattening discards settings that only a stage or a job can carry, which is reported.
+    /// The result is flattened only when doing so preserves its stage and job settings. A document
+    /// uses exactly one of <see cref="Pipeline.Stages"/>, <see cref="Pipeline.Jobs"/> and
+    /// <see cref="Pipeline.Steps"/>.
     /// </remarks>
     /// <returns>The generated pipeline, or null when the definition produced nothing convertible.</returns>
     /// <exception cref="InvalidOperationException">Thrown when neither or both of a build and a release were supplied.</exception>
@@ -87,15 +86,8 @@ public class YamlPipelineGenerator(
             pipeline.Variables = buildVariables.IsNullOrEmpty() ? null : buildVariables;
             var buildStage = GenBuildStage();
             if (buildStage?.Jobs is { Length: > 0 } buildJobs)
-                if (buildJobs.Length == 1)
-                {
-                    //flattening the only job to a bare step list discards its job-level settings, but a
-                    //default condition is not worth reporting
-                    var job = buildJobs[0];
-                    if (job.condition is not null and not "succeeded()")
-                        _warnings.Add($"job '{job.job}' is the only job so its steps were flattened, dropping its condition '{job.condition}', see https://github.com/f2calv/yamlizr/issues/376");
-                    steps.AddRange(job.steps ?? []);
-                }
+                if (buildJobs.Length == 1 && CanFlattenJob(buildJobs[0]))
+                    steps.AddRange(buildJobs[0].steps ?? []);
                 else
                     jobs.AddRange(buildJobs);
         }
@@ -108,14 +100,10 @@ public class YamlPipelineGenerator(
             var releaseStages = GenReleaseStages();
             if (releaseStages is not null)
             {
-                if (releaseStages.Length == 1)
+                if (releaseStages.Length == 1 && CanFlattenStage(releaseStages[0]))
                 {
-                    //flattening the only stage discards its stage-level variables, which for a release
-                    //are the environment-scoped variables and variable groups
                     var stage = releaseStages[0];
-                    if (stage.Variables is { Count: > 0 } stageVariables)
-                        _warnings.Add($"stage '{stage.Stage}' is the only stage so it was flattened, dropping {stageVariables.Count} stage-level variable(s), see https://github.com/f2calv/yamlizr/issues/376");
-                    if (stage.Jobs is { Length: 1 })
+                    if (stage.Jobs is { Length: 1 } && CanFlattenJob(stage.Jobs[0]))
                         steps.AddRange(stage.Jobs[0].steps ?? []);
                     else
                         jobs.AddRange(stage.Jobs ?? []);
@@ -126,11 +114,35 @@ public class YamlPipelineGenerator(
         }
         else
             throw new InvalidOperationException($"{nameof(YamlPipelineGenerator)} expects only either a build OR a release!");
-        if (stages.Count > 1) pipeline.Stages = [.. stages];
-        else if (jobs.Count > 1) pipeline.Jobs = [.. jobs];
+        if (stages.Count > 0) pipeline.Stages = [.. stages];
+        else if (jobs.Count > 0) pipeline.Jobs = [.. jobs];
         else pipeline.Steps = [.. steps];
         return pipeline.Stages.IsNullOrEmpty() && pipeline.Jobs.IsNullOrEmpty() && pipeline.Steps.IsNullOrEmpty() ? null : pipeline;
     }
+
+    private static bool CanFlattenStage(StageAzDO stage)
+        => stage.DependsOn is null
+            && stage.Condition is null
+            && stage.Variables.IsNullOrEmpty()
+            && stage.Pool is null;
+
+    private static bool CanFlattenJob(Job job)
+        => (job.condition is null || job.condition.Equals("succeeded()", StringComparison.OrdinalIgnoreCase))
+            && job.dependsOn is null
+            && job.strategy is null
+            && !job.continueOnError
+            && job.pool is null
+            && job.workspace is null
+            && job.container is null
+            && job.timeoutInMinutes == 0
+            && job.cancelTimeoutInMinutes == 0
+            && job.variables.IsNullOrEmpty()
+            && job.services.IsNullOrEmpty()
+            && job.deployment is null
+            && job.environment is null
+            && job.template is null
+            && job.parameters.IsNullOrEmpty()
+            && job.stageName is null;
 
     private StageAzDO? GenBuildStage()
     {

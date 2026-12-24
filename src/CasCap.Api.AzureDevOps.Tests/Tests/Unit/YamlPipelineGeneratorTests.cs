@@ -4,6 +4,7 @@ using CasCap.Utilities;
 using Microsoft.TeamFoundation.Build.WebApi;
 using Microsoft.TeamFoundation.DistributedTask.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
+using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts;
 using System.Collections.Concurrent;
 
 namespace CasCap.Api.AzureDevOps.Tests.Unit;
@@ -12,6 +13,94 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Generation")]
 public class YamlPipelineGeneratorTests
 {
+    // https://github.com/f2calv/yamlizr/issues/376, reported by @dipaklazycoder in #211.
+    [Theory]
+    [InlineData(false, "always()", 0, 0)]
+    [InlineData(false, "succeeded()", 30, 0)]
+    [InlineData(false, "succeeded()", 0, 5)]
+    [InlineData(true, "always()", 0, 0)]
+    [InlineData(true, "succeeded()", 30, 0)]
+    [InlineData(true, "succeeded()", 0, 1)]
+    [InlineData(true, "succeeded()", 0, 5)]
+    public void GenPipeline_SingleJob_KeepsNonDefaultSettings(bool release, string condition, int timeout, int cancelTimeout)
+    {
+        YamlPipelineGenerator generator;
+        if (release)
+        {
+            var definition = YamlizrTestData.ReleaseDefinition("Dev");
+            var input = ((AgentBasedDeployPhase)definition.Environments[0].DeployPhases[0]).DeploymentInput;
+            input.Condition = condition;
+            input.TimeoutInMinutes = timeout;
+            input.JobCancelTimeoutInMinutes = cancelTimeout;
+            generator = YamlizrTestData.Generator(definition);
+        }
+        else
+        {
+            var definition = YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId));
+            var phase = ((DesignerProcess)definition.Process).Phases[0];
+            phase.Condition = condition;
+            phase.JobTimeoutInMinutes = timeout;
+            phase.JobCancelTimeoutInMinutes = cancelTimeout;
+            generator = YamlizrTestData.Generator(definition);
+        }
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Jobs);
+        var job = Assert.Single(pipeline.Jobs);
+        Assert.Equal(condition, job.condition);
+        Assert.Equal(timeout, job.timeoutInMinutes);
+        Assert.Equal(cancelTimeout, job.cancelTimeoutInMinutes);
+        Assert.DoesNotContain(generator.Warnings, warning => warning.Contains("flattened"));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/376, reported by @dipaklazycoder in #211.
+    [Fact]
+    public void GenPipeline_SingleReleaseStage_KeepsVariablesAndGroups()
+    {
+        var definition = YamlizrTestData.ReleaseDefinition("Dev");
+        definition.Environments[0].Variables["sample"] = new ConfigurationVariableValue { Value = "value" };
+        definition.Environments[0].VariableGroups.Add(42);
+        ((AgentBasedDeployPhase)definition.Environments[0].DeployPhases[0]).DeploymentInput.Condition = "always()";
+        var groups = new Dictionary<int, Microsoft.TeamFoundation.DistributedTask.WebApi.VariableGroup>
+        {
+            [42] = new() { Id = 42, Name = "sample-group" },
+        };
+        var generator = YamlizrTestData.Generator(definition, variableGroupMap: groups);
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
+        var stage = Assert.Single(pipeline.Stages);
+        Assert.NotNull(stage.Variables);
+        Assert.Contains(stage.Variables, variable => variable.name == "sample" && variable.value == "value");
+        Assert.Contains(stage.Variables, variable => variable.group == "sample-group");
+        Assert.NotNull(stage.Jobs);
+        Assert.Equal("always()", Assert.Single(stage.Jobs).condition);
+        Assert.DoesNotContain(generator.Warnings, warning => warning.Contains("flattened"));
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/376, reported by @dipaklazycoder in #211.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenPipeline_SingleJobWithoutSettings_KeepsShortOutput(bool release)
+    {
+        var generator = release
+            ? YamlizrTestData.Generator(YamlizrTestData.ReleaseDefinition("Dev"))
+            : YamlizrTestData.Generator(YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId)));
+
+        var pipeline = generator.GenPipeline();
+
+        Assert.NotNull(pipeline);
+        Assert.Null(pipeline.Stages);
+        Assert.Null(pipeline.Jobs);
+        Assert.NotNull(pipeline.Steps);
+        Assert.Single(pipeline.Steps);
+    }
+
     // https://github.com/f2calv/yamlizr/issues/428
     [Theory]
     [InlineData(false, false)]

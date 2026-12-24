@@ -66,8 +66,8 @@ public static class YamlizrTestData
 
     /// <summary>Builds a classic designer build definition with one agent phase per supplied name.</summary>
     /// <remarks>
-    /// More than one phase is required for the generator to emit jobs; a single phase is flattened to
-    /// a bare step list, which hides the job identifier. Each phase depends on the one before it.
+    /// With no job-specific settings, a single phase is flattened to a bare step list, which hides
+    /// the job identifier. Each phase depends on the one before it.
     /// </remarks>
     /// <param name="queueName">Agent queue name, emitted as the pipeline pool.</param>
     /// <param name="step">The step every phase carries.</param>
@@ -179,8 +179,7 @@ public static class YamlizrTestData
 
     /// <summary>Builds a classic release definition with one environment carrying a deploy phase per supplied name.</summary>
     /// <remarks>
-    /// More than one deploy phase is required for the generator to emit jobs; the sole stage is
-    /// flattened, so a single phase would be reduced to a bare step list and hide the job identifier.
+    /// With no job-specific settings, the sole stage and job are flattened to a bare step list.
     /// </remarks>
     /// <param name="environmentName">Environment name, emitted as the stage.</param>
     /// <param name="phaseNames">Deploy phase names, in rank order.</param>
@@ -212,7 +211,7 @@ public static class YamlizrTestData
             {
                 Name = phaseName,
                 Rank = phaseRank++,
-                DeploymentInput = new AgentDeploymentInput { Condition = "succeeded()" },
+                DeploymentInput = new AgentDeploymentInput { Condition = "succeeded()", JobCancelTimeoutInMinutes = 0 },
                 WorkflowTasks =
                 {
                     new WorkflowTask
@@ -262,14 +261,18 @@ public static class YamlizrTestData
     }
 
     /// <summary>Creates a generator over a release definition with no task groups or variable groups.</summary>
-    public static YamlPipelineGenerator Generator(ReleaseDefinition release, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null, bool inlineTaskGroups = false)
+    public static YamlPipelineGenerator Generator(
+        ReleaseDefinition release,
+        Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null,
+        bool inlineTaskGroups = false,
+        Dictionary<int, VariableGroup>? variableGroupMap = null)
         => new(
             null,
             release,
             taskMap ?? TaskMap(),
             [],
             new ConcurrentDictionary<TaskGroupVersion, Template>(),
-            [],
+            variableGroupMap ?? [],
             inlineTaskGroups,
             DeployPhaseTypes.AgentBasedDeployment);
 }

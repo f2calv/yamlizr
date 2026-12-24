@@ -7,6 +7,51 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Serialization")]
 public class PipelineSerializationTests
 {
+    // https://github.com/f2calv/yamlizr/issues/376
+    [Fact]
+    public void GitHubActionsConversion_UnsupportedJobAndStageSettings_AreReported()
+    {
+        var pipeline = new Pipeline
+        {
+            DisableImpliedTrigger = true,
+            DisableImpliedPr = true,
+            Stages =
+            [
+                new StageAzDO
+                {
+                    Stage = "Dev",
+                    Variables = [new Variable { name = "sample", value = "value" }, new Variable { group = "sample-group" }],
+                    Jobs = [new Job { job = "Deploy", cancelTimeoutInMinutes = 5, steps = [new Step { task = "SampleTask@1" }] }],
+                },
+            ],
+        };
+
+        var result = pipeline.ToGitHubActions();
+
+        Assert.NotNull(result);
+        Assert.Contains("sample: value", result);
+        Assert.Contains("variable groups", result);
+        Assert.Contains("cancellation timeout", result);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/376
+    [Fact]
+    public void GitHubActionsConversion_SingleJob_KeepsConditionAndTimeout()
+    {
+        var build = YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId));
+        var phase = ((Microsoft.TeamFoundation.Build.WebApi.DesignerProcess)build.Process).Phases[0];
+        phase.Condition = "always()";
+        phase.JobTimeoutInMinutes = 30;
+        var pipeline = YamlizrTestData.Generator(build, inlineTaskGroups: true).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = pipeline.ToGitHubActions();
+
+        Assert.NotNull(result);
+        Assert.Contains("always()", result);
+        Assert.Contains("timeout-minutes: 30", result);
+    }
+
     // https://github.com/f2calv/yamlizr/issues/428
     [Theory]
     [InlineData(false)]
