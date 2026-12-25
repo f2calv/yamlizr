@@ -1344,13 +1344,13 @@ function New-FixtureReleaseDefinition {
     $deploymentGroupId = if ($deploymentGroup) { [int]$deploymentGroup.id } else { 0 }
 
     $environments = @(
-        New-Environment -Name 'Dev' -Rank 1 -Tasks $devTasks -ManualApproval $false -Variables @{
+        New-Environment -Name 'DEV' -Rank 1 -Tasks $devTasks -ManualApproval $false -Variables @{
             'fixture.stage' = @{ value = 'dev' }
         }
-        New-Environment -Name 'Test' -Rank 2 -Tasks $testTasks -ManualApproval $true -AfterEnvironment 'Dev' -Variables @{
+        New-Environment -Name 'TST' -Rank 2 -Tasks $testTasks -ManualApproval $true -AfterEnvironment 'DEV' -Variables @{
             'fixture.stage' = @{ value = 'test' }
         }
-        New-Environment -Name 'Prod' -Rank 3 -Tasks $prodTasks -ManualApproval $true -AfterEnvironment 'Test' -PreDeploymentGates $gates -DeploymentGroupId $deploymentGroupId -Variables @{
+        New-Environment -Name 'PRD' -Rank 3 -Tasks $prodTasks -ManualApproval $true -AfterEnvironment 'TST' -PreDeploymentGates $gates -DeploymentGroupId $deploymentGroupId -Variables @{
             'fixture.stage' = @{ value = 'prod' }
         }
     )

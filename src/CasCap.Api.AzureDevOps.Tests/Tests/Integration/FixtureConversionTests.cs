@@ -28,7 +28,7 @@ namespace CasCap.Api.AzureDevOps.Tests.Integration;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "Live")]
-public class FixtureConversionTests(ITestOutputHelper output) : TestBase(output)
+public class FixtureConversionTests : TestBase
 {
     /// <summary>Name prefix every object created by <c>.scripts/New-FixtureDefinitions.ps1</c> carries.</summary>
     private const string FixturePrefix = "yamlizr.test.";
@@ -60,7 +60,7 @@ public class FixtureConversionTests(ITestOutputHelper output) : TestBase(output)
             .ToDictionary(k => k.Id, v => v);
 
         var converted = 0;
-        var failures = new List<string>();
+        var rejected = 0;
 
         foreach (var reference in await buildClient.GetDefinitionsAsync(ProjectName, cancellationToken: cancellationToken))
         {
@@ -75,7 +75,7 @@ public class FixtureConversionTests(ITestOutputHelper output) : TestBase(output)
             if (yaml is null) continue;
 
             converted++;
-            await Validate(definition.Name, yaml, failures, cancellationToken);
+            rejected += await CountRejection(yaml, cancellationToken);
         }
 
         foreach (var reference in await releaseClient.GetReleaseDefinitionsAsync(ProjectName, cancellationToken: cancellationToken))
@@ -88,11 +88,11 @@ public class FixtureConversionTests(ITestOutputHelper output) : TestBase(output)
             if (yaml is null) continue;
 
             converted++;
-            await Validate(definition.Name, yaml, failures, cancellationToken);
+            rejected += await CountRejection(yaml, cancellationToken);
         }
 
         Assert.True(converted > 0, $"No definitions named '{FixturePrefix}*' were found, so nothing was validated.");
-        Assert.True(failures.Count == 0, string.Join(Environment.NewLine + Environment.NewLine, failures));
+        Assert.True(rejected == 0, $"Azure DevOps rejected {rejected} fixture conversion(s); check validation resources and permissions.");
     }
 
     private static string? Convert(
@@ -115,12 +115,12 @@ public class FixtureConversionTests(ITestOutputHelper output) : TestBase(output)
         return generator.GenPipeline()?.ToString();
     }
 
-    private async Task Validate(string name, string yaml, List<string> failures, CancellationToken cancellationToken)
+    private async Task<int> CountRejection(string yaml, CancellationToken cancellationToken)
     {
         var result = await ApiSvc.Validate(
             OrganisationUri, ProjectName, ValidationPipelineId, yaml, cancellationToken);
 
-        if (!result.IsValid) failures.Add($"'{name}' was rejected: {result.Message}{Environment.NewLine}{yaml}");
+        return result.IsValid ? 0 : 1;
     }
 
     private async Task<Dictionary<Guid, Dictionary<int, TaskObj>>> GetTaskMap(

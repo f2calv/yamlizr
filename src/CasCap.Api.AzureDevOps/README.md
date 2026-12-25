@@ -69,7 +69,7 @@ unexpired PAT or pipeline access token and avoid logging it.
 | [`IApiService.GetAllExtensions`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Abstractions/IApiService.cs) | Pass the organization URI without a trailing slash; the result can be null. |
 | [`IApiService.Validate`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Abstractions/IApiService.cs) | Supply project, an existing enabled YAML pipeline ID, YAML and optional cancellation token. Returns a validity result, expanded YAML or rejection message. |
 | [`YamlPipelineGenerator`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Utilities/YamlPipelineGenerator.cs) | Supply exactly one full classic build or release definition, installed-task map by ID/major version, task-group map, shared template map and variable-group map. Select inline behavior and release phase type explicitly. |
-| [`Pipeline`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Models/Yaml/Pipeline.cs) | Call `ToString()` to serialize the generated model. |
+| [`Pipeline`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Models/Yaml/Pipeline.cs) | Call `ToString()` for Azure Pipelines YAML or `ToGitHubActions()` for a converted workflow. |
 | [`Template`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Models/Yaml/Template.cs) | Serialize and persist collected task-group templates when not inlining. |
 | [`TaskObj`](https://github.com/f2calv/yamlizr/blob/main/src/CasCap.Api.AzureDevOps/Models/AzureDevOps/TaskObj.cs) | Populate `InputMap` from the task's named inputs before generating. |
 
@@ -84,11 +84,24 @@ For offline definition construction and map shapes, see
   and surface them to the caller. It returns null when nothing is convertible and throws if both
   definition arguments, or neither, are supplied. Invalid generator state now throws
   `InvalidOperationException` instead of the shared `GenericException`; update any catch targeting
-  `GenericException`. Valid conversion inputs and generated wire formats are unchanged.
+  `GenericException`.
 - Generated YAML is **not production ready**. Unsupported triggers, artifacts, approvals and gates
-  need manual work; flattening can discard stage/job settings. Review the
+  need manual work. Single-stage and single-job output retains settings that prevent flattening. Review the
   [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
   Warnings do not establish semantic equivalence.
+- Generated builds without a continuous integration trigger and all releases disable implied push
+  triggers; generated builds and releases also disable implied pull request triggers. The GitHub
+  Actions conversion omits disabled events and adds a manual trigger if no push trigger was converted.
+  `GetGitHubActionsWarnings()` reports variable groups and job cancellation timeouts that require
+  manual recreation; the converted workflow also includes these warnings.
+- Release stage dependencies are retained. Pass `targetServer: true` to the generator for Azure
+  DevOps Server: manual-only stages become disabled conditions requiring YAML edits. Unsupported or
+  missing rules are also disabled; GitHub Actions conversion rejects manual or conditional stages
+  and conditional jobs within stages.
+- Stages with manual approvals or gates use deployment jobs and report the environment and required
+  checks. Configure those checks separately before running: Azure DevOps can create an environment
+  without them. Post-deployment checks have no direct equivalent; consider a check before the next
+  stage. GitHub Actions conversion rejects deployment jobs rather than silently dropping checks.
 - Preview validation parses YAML without queueing a run. Relative template references resolve
   against the target pipeline's repository; commit templates there or generate with task groups
   inlined. A successful preview does not establish runtime correctness or preserved approvals.

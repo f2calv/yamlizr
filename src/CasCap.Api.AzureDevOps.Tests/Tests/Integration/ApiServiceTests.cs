@@ -2,10 +2,9 @@ namespace CasCap.Api.AzureDevOps.Tests.Integration;
 
 /// <summary>Read-only tests against a live Azure DevOps organisation.</summary>
 /// <remarks>Initialises the shared Azure DevOps connection.</remarks>
-/// <param name="output">xUnit sink that test logging is written to.</param>
 [Trait("Category", "Integration")]
 [Trait("Category", "Live")]
-public class ApiServiceTests(ITestOutputHelper output) : TestBase(output)
+public class ApiServiceTests : TestBase
 {
     [Fact]
     public async Task GetAllExtensions()

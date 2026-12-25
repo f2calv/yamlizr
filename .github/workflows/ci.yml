@@ -16,6 +16,10 @@ on:
         type: boolean
         description: Push a pre-release package?
         default: false
+      run-live-tests:
+        type: boolean
+        description: Run read-only Azure DevOps integration tests?
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -51,13 +55,6 @@ jobs:
       id-token: write #OIDC token for NuGet Trusted Publishing
       contents: read #checkout
       packages: write #push to nuget.pkg.github.com
-    #Automatic builds run the credential-free suite. Live Azure DevOps validation remains a
-    #separate, explicitly authorized check and is not evidence supplied by this publishing job.
-    env:
-      CasCap__AzureDevOpsOptions__PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
-      CasCap__AzureDevOpsOptions__OrganisationUri: ${{ vars.AZURE_DEVOPS_ORGANISATION_URI }}
-      CasCap__AzureDevOpsOptions__Project: ${{ vars.AZURE_DEVOPS_PROJECT }}
-      CasCap__AzureDevOpsOptions__ValidationPipelineId: ${{ vars.AZURE_DEVOPS_VALIDATION_PIPELINE_ID }}
     steps:
       - uses: f2calv/gha-dotnet-nuget@v2
         with:
@@ -71,6 +68,40 @@ jobs:
           version: ${{ needs.versioning.outputs.version }}
           solution-name: yamlizr.Release.slnx
           dotnet-test-args: --filter-not-trait Category=Live
+
+  live-tests:
+    if: github.event_name == 'workflow_dispatch' && inputs.run-live-tests
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    env:
+      YAMLIZR_RUN_LIVE_TESTS: 'true'
+      CasCap__AzureDevOpsOptions__PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+      CasCap__AzureDevOpsOptions__OrganisationUri: ${{ vars.AZURE_DEVOPS_ORGANISATION_URI }}
+      CasCap__AzureDevOpsOptions__Project: ${{ vars.AZURE_DEVOPS_PROJECT }}
+      CasCap__AzureDevOpsOptions__ValidationPipelineId: ${{ vars.AZURE_DEVOPS_VALIDATION_PIPELINE_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Check live test configuration
+        shell: bash
+        run: |
+          for name in CasCap__AzureDevOpsOptions__PAT CasCap__AzureDevOpsOptions__OrganisationUri \
+            CasCap__AzureDevOpsOptions__Project CasCap__AzureDevOpsOptions__ValidationPipelineId; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required live-test setting: $name"
+              exit 1
+            fi
+          done
+
+      - name: dotnet test live
+        run: dotnet test --project src/CasCap.Api.AzureDevOps.Tests/CasCap.Api.AzureDevOps.Tests.csproj --configuration Release --framework net10.0 --filter-trait Category=Live
 
   image:
     uses: f2calv/gha-workflows/.github/workflows/container-image-build.yml@v1

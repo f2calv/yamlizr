@@ -2,6 +2,7 @@ using AzurePipelinesToGitHubActionsConverter.Core.AzurePipelines;
 using CasCap.Models;
 using CasCap.Utilities;
 using Microsoft.TeamFoundation.Build.WebApi;
+using Microsoft.TeamFoundation.DistributedTask.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts;
 using System.Collections.Concurrent;
@@ -65,8 +66,8 @@ public static class YamlizrTestData
 
     /// <summary>Builds a classic designer build definition with one agent phase per supplied name.</summary>
     /// <remarks>
-    /// More than one phase is required for the generator to emit jobs; a single phase is flattened to
-    /// a bare step list, which hides the job identifier. Each phase depends on the one before it.
+    /// With no job-specific settings, a single phase is flattened to a bare step list, which hides
+    /// the job identifier. Each phase depends on the one before it.
     /// </remarks>
     /// <param name="queueName">Agent queue name, emitted as the pipeline pool.</param>
     /// <param name="step">The step every phase carries.</param>
@@ -118,7 +119,7 @@ public static class YamlizrTestData
     }
 
     /// <summary>Creates a generator over a build definition with no task groups or variable groups.</summary>
-    public static YamlPipelineGenerator Generator(BuildDefinition build, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null)
+    public static YamlPipelineGenerator Generator(BuildDefinition build, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null, bool inlineTaskGroups = false)
         => new(
             build,
             null,
@@ -126,8 +127,62 @@ public static class YamlizrTestData
             [],
             new ConcurrentDictionary<TaskGroupVersion, Template>(),
             [],
-            inlineTaskGroups: false,
+            inlineTaskGroups,
             DeployPhaseTypes.AgentBasedDeployment);
+
+    /// <summary>Creates a generator over a release definition with no task groups or variable groups.</summary>
+    public static YamlPipelineGenerator Generator(
+        ReleaseDefinition release,
+        Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null,
+        bool inlineTaskGroups = false,
+        Dictionary<int, VariableGroup>? variableGroupMap = null,
+        bool targetServer = false)
+        => new(
+            null,
+            release,
+            taskMap ?? TaskMap(),
+            [],
+            new ConcurrentDictionary<TaskGroupVersion, Template>(),
+            variableGroupMap ?? [],
+            inlineTaskGroups,
+            DeployPhaseTypes.AgentBasedDeployment,
+            targetServer);
+
+    /// <summary>Creates a generator with an installed task group containing one installed task.</summary>
+    public static YamlPipelineGenerator GeneratorWithTaskGroup(bool inlineTaskGroups, ReleaseDefinition? release = null)
+    {
+        var groupId = new Guid("22222222-2222-2222-2222-222222222222");
+        var group = new TaskGroup
+        {
+            Id = groupId,
+            Name = "SampleGroup",
+            Version = new Microsoft.TeamFoundation.DistributedTask.WebApi.TaskVersion { Major = 1 },
+            Tasks =
+            [
+                new TaskGroupStep
+                {
+                    DisplayName = "group step",
+                    Enabled = true,
+                    Task = new Microsoft.TeamFoundation.DistributedTask.WebApi.TaskDefinitionReference
+                    {
+                        Id = KnownTaskId,
+                        VersionSpec = "1.*",
+                    },
+                },
+            ],
+        };
+        if (release is not null)
+            release.Environments[0].DeployPhases[0].WorkflowTasks[0].TaskId = groupId;
+        return new YamlPipelineGenerator(
+            release is null ? BuildDefinition(Step(groupId)) : null,
+            release,
+            TaskMap(),
+            new Dictionary<TaskGroupVersion, TaskGroup> { [new TaskGroupVersion(groupId, 1)] = group },
+            new ConcurrentDictionary<TaskGroupVersion, Template>(),
+            [],
+            inlineTaskGroups,
+            DeployPhaseTypes.AgentBasedDeployment);
+    }
 
     /// <summary>Builds a classic release definition with one agent-based deploy phase per named environment.</summary>
     /// <param name="environmentNames">Environment names, in rank order.</param>
@@ -144,8 +199,7 @@ public static class YamlizrTestData
 
     /// <summary>Builds a classic release definition with one environment carrying a deploy phase per supplied name.</summary>
     /// <remarks>
-    /// More than one deploy phase is required for the generator to emit jobs; the sole stage is
-    /// flattened, so a single phase would be reduced to a bare step list and hide the job identifier.
+    /// The environment starts when the release is created.
     /// </remarks>
     /// <param name="environmentName">Environment name, emitted as the stage.</param>
     /// <param name="phaseNames">Deploy phase names, in rank order.</param>
@@ -169,6 +223,15 @@ public static class YamlizrTestData
             DeployPhases = [],
             Variables = new Dictionary<string, ConfigurationVariableValue>(),
             VariableGroups = [],
+            Conditions =
+            [
+                new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.Condition
+                {
+                    ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.Event,
+                    Name = "ReleaseStarted",
+                    Value = "",
+                },
+            ],
         };
 
         var phaseRank = 1;
@@ -177,7 +240,7 @@ public static class YamlizrTestData
             {
                 Name = phaseName,
                 Rank = phaseRank++,
-                DeploymentInput = new AgentDeploymentInput { Condition = "succeeded()" },
+                DeploymentInput = new AgentDeploymentInput { Condition = "succeeded()", JobCancelTimeoutInMinutes = 0 },
                 WorkflowTasks =
                 {
                     new WorkflowTask
@@ -225,16 +288,4 @@ public static class YamlizrTestData
         definition.Environments.Add(environment);
         return definition;
     }
-
-    /// <summary>Creates a generator over a release definition with no task groups or variable groups.</summary>
-    public static YamlPipelineGenerator Generator(ReleaseDefinition release, Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null)
-        => new(
-            null,
-            release,
-            taskMap ?? TaskMap(),
-            [],
-            new ConcurrentDictionary<TaskGroupVersion, Template>(),
-            [],
-            inlineTaskGroups: false,
-            DeployPhaseTypes.AgentBasedDeployment);
 }

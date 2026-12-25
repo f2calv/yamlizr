@@ -4,6 +4,7 @@ using Microsoft.TeamFoundation.Build.WebApi;
 using Microsoft.TeamFoundation.DistributedTask.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts;
+using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions;
 using Semver;
 using System.Collections.Concurrent;
 using System.Text;
@@ -29,7 +30,8 @@ public class YamlPipelineGenerator(
     ConcurrentDictionary<TaskGroupVersion, Template> taskGroupTemplateMap,
     Dictionary<int, Microsoft.TeamFoundation.DistributedTask.WebApi.VariableGroup> variableGroupMap,
     bool inlineTaskGroups,
-    DeployPhaseTypes phaseType)
+    DeployPhaseTypes phaseType,
+    bool targetServer = false)
 {
     private readonly BuildDefinition? _build = build;
     private readonly ReleaseDefinition? _release = release;
@@ -45,6 +47,7 @@ public class YamlPipelineGenerator(
     private readonly Dictionary<int, Microsoft.TeamFoundation.DistributedTask.WebApi.VariableGroup> _variableGroupMap = variableGroupMap;
     private readonly bool _inlineTaskGroups = inlineTaskGroups;
     private readonly DeployPhaseTypes _phaseType = phaseType;
+    private readonly bool _targetServer = targetServer;
 
     private readonly string _templatesFolder = "AzureDevOpsTaskGroups";
 
@@ -64,16 +67,15 @@ public class YamlPipelineGenerator(
 
     /// <summary>Converts the definition supplied to the constructor.</summary>
     /// <remarks>
-    /// The result is flattened to the simplest shape that fits, because the schema rejects a document
-    /// mixing them: several stages become <see cref="Pipeline.Stages"/>, a single stage with several
-    /// jobs becomes <see cref="Pipeline.Jobs"/>, and a single job becomes <see cref="Pipeline.Steps"/>.
-    /// Flattening discards settings that only a stage or a job can carry, which is reported.
+    /// The result is flattened only when doing so preserves its stage and job settings. A document
+    /// uses exactly one of <see cref="Pipeline.Stages"/>, <see cref="Pipeline.Jobs"/> and
+    /// <see cref="Pipeline.Steps"/>.
     /// </remarks>
     /// <returns>The generated pipeline, or null when the definition produced nothing convertible.</returns>
     /// <exception cref="InvalidOperationException">Thrown when neither or both of a build and a release were supplied.</exception>
     public Pipeline? GenPipeline()
     {
-        var pipeline = new Pipeline();
+        var pipeline = new Pipeline { DisableImpliedTrigger = true, DisableImpliedPr = true };
         var stages = new List<StageAzDO>();
         var jobs = new List<Job>();
         var steps = new List<Step>();
@@ -87,33 +89,24 @@ public class YamlPipelineGenerator(
             pipeline.Variables = buildVariables.IsNullOrEmpty() ? null : buildVariables;
             var buildStage = GenBuildStage();
             if (buildStage?.Jobs is { Length: > 0 } buildJobs)
-                if (buildJobs.Length == 1)
-                {
-                    //flattening the only job to a bare step list discards its job-level settings, but a
-                    //default condition is not worth reporting
-                    var job = buildJobs[0];
-                    if (job.condition is not null and not "succeeded()")
-                        _warnings.Add($"job '{job.job}' is the only job so its steps were flattened, dropping its condition '{job.condition}', see https://github.com/f2calv/yamlizr/issues/376");
-                    steps.AddRange(job.steps ?? []);
-                }
+                if (buildJobs.Length == 1 && CanFlattenJob(buildJobs[0]))
+                    steps.AddRange(buildJobs[0].steps ?? []);
                 else
                     jobs.AddRange(buildJobs);
         }
         else if (_build is null && _release is not null)//create release pipeline
         {
+            if (!Release.Triggers.IsNullOrEmpty())
+                _warnings.Add($"{Release.Triggers.Count} release trigger(s) of type {string.Join(", ", Release.Triggers.Select(p => p.TriggerType))} are not converted; add them manually, see https://github.com/f2calv/yamlizr/issues/182");
             var releaseVariables = GenVariables(VariableType.Release);
             pipeline.Variables = releaseVariables.IsNullOrEmpty() ? null : releaseVariables;
             var releaseStages = GenReleaseStages();
             if (releaseStages is not null)
             {
-                if (releaseStages.Length == 1)
+                if (releaseStages.Length == 1 && CanFlattenStage(releaseStages[0]))
                 {
-                    //flattening the only stage discards its stage-level variables, which for a release
-                    //are the environment-scoped variables and variable groups
                     var stage = releaseStages[0];
-                    if (stage.Variables is { Count: > 0 } stageVariables)
-                        _warnings.Add($"stage '{stage.Stage}' is the only stage so it was flattened, dropping {stageVariables.Count} stage-level variable(s), see https://github.com/f2calv/yamlizr/issues/376");
-                    if (stage.Jobs is { Length: 1 })
+                    if (stage.Jobs is { Length: 1 } && CanFlattenJob(stage.Jobs[0]))
                         steps.AddRange(stage.Jobs[0].steps ?? []);
                     else
                         jobs.AddRange(stage.Jobs ?? []);
@@ -124,11 +117,38 @@ public class YamlPipelineGenerator(
         }
         else
             throw new InvalidOperationException($"{nameof(YamlPipelineGenerator)} expects only either a build OR a release!");
-        if (stages.Count > 1) pipeline.Stages = [.. stages];
-        else if (jobs.Count > 1) pipeline.Jobs = [.. jobs];
+        if (stages.Count > 0) pipeline.Stages = [.. stages];
+        else if (jobs.Count > 0) pipeline.Jobs = [.. jobs];
         else pipeline.Steps = [.. steps];
         return pipeline.Stages.IsNullOrEmpty() && pipeline.Jobs.IsNullOrEmpty() && pipeline.Steps.IsNullOrEmpty() ? null : pipeline;
     }
+
+    private const string SucceededCondition = "succeeded()";
+
+    private static bool CanFlattenStage(StageAzDO stage)
+        => stage.DependsOn is null
+            && stage.Condition is null
+            && stage.Trigger is null
+            && stage.Variables.IsNullOrEmpty()
+            && stage.Pool is null;
+
+    private static bool CanFlattenJob(Job job)
+        => (job.condition is null || job.condition.Equals(SucceededCondition, StringComparison.OrdinalIgnoreCase))
+            && job.dependsOn is null
+            && job.strategy is null
+            && !job.continueOnError
+            && job.pool is null
+            && job.workspace is null
+            && job.container is null
+            && job.timeoutInMinutes == 0
+            && job.cancelTimeoutInMinutes == 0
+            && job.variables.IsNullOrEmpty()
+            && job.services.IsNullOrEmpty()
+            && job.deployment is null
+            && job.environment is null
+            && job.template is null
+            && job.parameters.IsNullOrEmpty()
+            && job.stageName is null;
 
     private StageAzDO? GenBuildStage()
     {
@@ -216,10 +236,10 @@ public class YamlPipelineGenerator(
         if (Build.Triggers.IsNullOrEmpty()) return null;
         //TODO(#182): only continuous integration triggers are converted; pull request, scheduled and
         //build-completion triggers are skipped. https://github.com/f2calv/yamlizr/issues/182
-        var unconverted = Build.Triggers.Where(p => p.TriggerType != DefinitionTriggerType.ContinuousIntegration).ToList();
-        if (!unconverted.IsNullOrEmpty())
-            _warnings.Add($"{unconverted.Count} trigger(s) of type {string.Join(", ", unconverted.Select(p => p.TriggerType).Distinct())} are not converted, see https://github.com/f2calv/yamlizr/issues/182");
         var trig = Build.Triggers.OfType<ContinuousIntegrationTrigger>().FirstOrDefault();
+        var unconverted = Build.Triggers.Where(p => !ReferenceEquals(p, trig)).ToList();
+        if (!unconverted.IsNullOrEmpty())
+            _warnings.Add($"{unconverted.Count} trigger(s) of type {string.Join(", ", unconverted.Select(p => p.TriggerType))} are not converted; add them manually, see https://github.com/f2calv/yamlizr/issues/182");
         if (trig is null) return null;
 
         var trigger = new TriggerAzDO { batch = trig.BatchChanges };
@@ -304,7 +324,7 @@ public class YamlPipelineGenerator(
         return variables;
     }
 
-    private static string GenCondition(string? condition) => string.IsNullOrWhiteSpace(condition) || condition.Equals("succeeded()", StringComparison.OrdinalIgnoreCase) ? "succeeded()" : condition;
+    private static string GenCondition(string? condition) => string.IsNullOrWhiteSpace(condition) || condition.Equals(SucceededCondition, StringComparison.OrdinalIgnoreCase) ? SucceededCondition : condition;
 
     /// <summary>
     /// Converts a classic phase or environment name into a YAML job or stage identifier.
@@ -368,23 +388,17 @@ public class YamlPipelineGenerator(
         if (!Release.Artifacts.IsNullOrEmpty())
             _warnings.Add($"{Release.Artifacts.Count} release artifact(s) are not converted, see https://github.com/f2calv/yamlizr/issues/182");
 
-        var stages = new List<StageAzDO>();
+        var stages = new List<(ReleaseDefinitionEnvironment environment, string stageId, StageAzDO stage)>();
+        var usedStageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var environment in Release.Environments)
         {
             var jobs = GenReleaseJobs(environment);
             if (jobs.IsNullOrEmpty()) continue;
 
-            //TODO(#374): approvals and gates have no in-document YAML equivalent. The stage needs to
-            //emit a deployment job targeting an Environment, and the checks are configured on that
-            //Environment outside the pipeline. https://github.com/f2calv/yamlizr/issues/374
-            if (HasApprovals(environment))
-                _warnings.Add($"stage '{environment.Name}' has deployment approvals or gates which are not converted, see https://github.com/f2calv/yamlizr/issues/374");
-
-            //TODO(#182): environment.Conditions carries the classic stage trigger, including
-            //artifact and environment dependencies, which should become stage dependsOn/condition.
-            //https://github.com/f2calv/yamlizr/issues/182
             var variables = GenVariables(VariableType.Release, environment);
-            var stageName = ToIdentifier(environment.Name, $"Stage_{stages.Count + 1}");
+            var stageName = ToUniqueIdentifier(environment.Name, $"Stage_{stages.Count + 1}", usedStageIds);
+            if (HasApprovals(environment))
+                ConvertToDeploymentJobs(environment, stageName, jobs);
             var stage = new StageAzDO
             {
                 // The release definition names the document, not each stage within it.
@@ -393,11 +407,116 @@ public class YamlPipelineGenerator(
                 Stage = stageName,
                 Variables = variables.IsNullOrEmpty() ? null : variables,
             };
-            stages.Add(stage);
+            stages.Add((environment, stageName, stage));
         }
-        if (stages.Count > 1)
-            _warnings.Add($"{stages.Count} stages were generated without dependsOn, so they will run concurrently rather than in the classic environment order, see https://github.com/f2calv/yamlizr/issues/182");
-        return stages.IsNullOrEmpty() ? null : [.. stages];
+        var stageNames = stages
+            .Where(item => !string.IsNullOrWhiteSpace(item.environment.Name))
+            .GroupBy(item => item.environment.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single().stageId, StringComparer.OrdinalIgnoreCase);
+        foreach (var (environment, _, stage) in stages)
+            ApplyReleaseStartRule(environment, stage, stageNames);
+
+        var stageById = stages.ToDictionary(item => item.stageId, item => item.stage, StringComparer.OrdinalIgnoreCase);
+        var cyclicStages = stages
+            .Where(item => DependsOnStage(item.stage, item.stageId, stageById, []))
+            .Select(item => item.stage)
+            .ToArray();
+        foreach (var stage in cyclicStages)
+            DisableStage(stage, "cyclic stage dependencies");
+
+        return stages.IsNullOrEmpty() ? null : [.. stages.Select(item => item.stage)];
+    }
+
+    private void ApplyReleaseStartRule(
+        ReleaseDefinitionEnvironment environment,
+        StageAzDO stage,
+        Dictionary<string, string> stageNames)
+    {
+        if (environment.Schedules?.Count > 0 || environment.EnvironmentTriggers?.Count > 0)
+        {
+            DisableStage(stage, "unsupported stage schedule or environment trigger");
+            return;
+        }
+
+        var conditions = environment.Conditions;
+        if (conditions is null)
+        {
+            DisableStage(stage, "missing stage start rules");
+            return;
+        }
+        if (conditions.Count == 0)
+        {
+            stage.DependsOn = [];
+            if (_targetServer)
+                DisableStage(stage, "manual-only stages are not supported on Azure DevOps Server");
+            else
+                stage.Trigger = "manual";
+            return;
+        }
+
+        if (conditions.Count == 1
+            && conditions[0].ConditionType == ConditionType.Event
+            && string.Equals(conditions[0].Name, "ReleaseStarted", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrEmpty(conditions[0].Value))
+        {
+            stage.DependsOn = [];
+            return;
+        }
+
+        var nonDependency = conditions.FirstOrDefault(condition => condition.ConditionType is not (ConditionType.EnvironmentState or ConditionType.Event))
+            ?? conditions.FirstOrDefault(condition => condition.ConditionType != ConditionType.EnvironmentState);
+        if (nonDependency is not null)
+        {
+            DisableStage(stage, $"unsupported or mixed {nonDependency.ConditionType} stage start rule");
+            return;
+        }
+
+        ApplyStageDependencies(conditions, stage, stageNames);
+    }
+
+    private void ApplyStageDependencies(
+        IList<Condition> conditions,
+        StageAzDO stage,
+        Dictionary<string, string> stageNames)
+    {
+        var dependencies = new List<string>();
+        foreach (var condition in conditions)
+        {
+            if (condition.ConditionType != ConditionType.EnvironmentState
+                || condition.Value != "4"
+                || string.IsNullOrWhiteSpace(condition.Name)
+                || !stageNames.TryGetValue(condition.Name, out var dependency))
+            {
+                DisableStage(stage, $"unsupported or unresolved {condition.ConditionType} stage start rule");
+                return;
+            }
+            if (!dependencies.Contains(dependency, StringComparer.OrdinalIgnoreCase))
+                dependencies.Add(dependency);
+        }
+        stage.DependsOn = [.. dependencies];
+    }
+
+    private void DisableStage(StageAzDO stage, string reason)
+    {
+        stage.DependsOn = [];
+        stage.Condition = "eq(1, 0)";
+        stage.Trigger = null;
+        _warnings.Add($"stage '{stage.DisplayName}' is disabled because of {reason}; edit its YAML start rule before enabling it, see https://github.com/f2calv/yamlizr/issues/427");
+    }
+
+    private static bool DependsOnStage(
+        StageAzDO stage,
+        string target,
+        Dictionary<string, StageAzDO> stages,
+        HashSet<string> visited)
+    {
+        foreach (var dependency in stage.DependsOn ?? [])
+            if (string.Equals(dependency, target, StringComparison.OrdinalIgnoreCase)
+                || visited.Add(dependency) && stages.TryGetValue(dependency, out var next)
+                    && DependsOnStage(next, target, stages, visited))
+                return true;
+        return false;
     }
 
     private static bool HasApprovals(ReleaseDefinitionEnvironment environment)
@@ -406,6 +525,65 @@ public class YamlPipelineGenerator(
             || environment.PostDeployApprovals?.Approvals?.Any(p => !p.IsAutomated) == true
             || environment.PreDeploymentGates?.Gates?.Count > 0
             || environment.PostDeploymentGates?.Gates?.Count > 0;
+
+    private void ConvertToDeploymentJobs(ReleaseDefinitionEnvironment environment, string environmentName, List<Job> jobs)
+    {
+        var preApprovers = environment.PreDeployApprovals?.Approvals?.Count(approval => !approval.IsAutomated) ?? 0;
+        var postApprovers = environment.PostDeployApprovals?.Approvals?.Count(approval => !approval.IsAutomated) ?? 0;
+        var preGates = DescribeGates(environment.PreDeploymentGates);
+        var postGates = DescribeGates(environment.PostDeploymentGates);
+        _warnings.Add($"environment '{environmentName}': pre-deployment {preApprovers} approver(s), gates: {preGates}; post-deployment {postApprovers} approver(s), gates: {postGates}.");
+        _warnings.Add($"environment '{environmentName}': the pipeline deploys without approval until checks are configured; Azure DevOps may create the environment without checks. Create and verify the environment and its checks before running.");
+        if (postApprovers > 0 || environment.PostDeploymentGates?.Gates?.Count > 0)
+            _warnings.Add($"environment '{environmentName}': post-deployment approvals and gates have no direct equivalent; consider a check before the next stage.");
+
+        var usedJobIds = new HashSet<string>(jobs.Select(job => job.job), StringComparer.OrdinalIgnoreCase);
+        var renamedJobIds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var job in jobs)
+        {
+            var jobId = job.job ?? throw new InvalidOperationException("A generated release job has no identifier.");
+            // Azure Pipelines reserves "deploy" as a deployment-job identifier.
+            if (string.Equals(jobId, "deploy", StringComparison.OrdinalIgnoreCase))
+            {
+                var replacement = ToUniqueIdentifier("DeploymentJob", "DeploymentJob", usedJobIds);
+                renamedJobIds.Add(jobId, replacement);
+                jobId = replacement;
+                _warnings.Add($"deployment job '{job.job}' was renamed to '{replacement}'; review job conditions and output references.");
+            }
+            job.deployment = jobId;
+            job.job = null;
+            job.environment = new AzurePipelinesToGitHubActionsConverter.Core.AzurePipelines.Environment { name = environmentName };
+            job.strategy = new Strategy
+            {
+                runOnce = new RunOnce
+                {
+                    deploy = new Deploy
+                    {
+                        steps = [new Step { checkout = "self" }, new Step { download = "none" }, .. job.steps ?? []],
+                    },
+                },
+            };
+            job.steps = null;
+        }
+        foreach (var job in jobs.Where(item => item.dependsOn is not null))
+            job.dependsOn = [.. job.dependsOn.Select(id => renamedJobIds.TryGetValue(id, out var replacement) ? replacement : id)];
+    }
+
+    private string DescribeGates(ReleaseDefinitionGatesStep? gateStep)
+    {
+        if (gateStep?.Gates is not { Count: > 0 } gates) return "none";
+        return string.Join("; ", gates.Select((gate, index) =>
+        {
+            var types = gate.Tasks?.Select(task =>
+                TryParseMajorVersion(task.Version, out var version)
+                && _taskMap.TryGetValue(task.TaskId, out var versions)
+                && versions.TryGetValue(version, out var taskInfo)
+                && !string.IsNullOrWhiteSpace(taskInfo.Name)
+                    ? taskInfo.Name
+                    : $"unknown task type ({task.TaskId})").ToArray();
+            return $"gate {index + 1}: {(types is { Length: > 0 } ? string.Join(", ", types) : "unknown gate type")}";
+        }));
+    }
 
     private List<Job> GenReleaseJobs(ReleaseDefinitionEnvironment environment)
     {
@@ -467,7 +645,7 @@ public class YamlPipelineGenerator(
             [
                 new Step
                 {
-                    condition = GenCondition(condition) == "succeeded()" ? null : GenCondition(condition),//todo: add "succeeded()" as default in Sam's lib
+                    condition = GenCondition(condition) == SucceededCondition ? null : GenCondition(condition),//todo: add "succeeded()" as default in Sam's lib
                     continueOnError = continueOnError,
                     displayName = displayName,
                     env = env is { Count: > 0 } ? [with(env)] : null,

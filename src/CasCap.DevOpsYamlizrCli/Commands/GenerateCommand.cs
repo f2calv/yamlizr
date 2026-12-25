@@ -1,4 +1,3 @@
-using AzurePipelinesToGitHubActionsConverter.Core;
 using CasCap.Common.Extensions;
 using CasCap.Models;
 using CasCap.Utilities;
@@ -6,7 +5,6 @@ using Figgle.Fonts;
 using Microsoft.Extensions.Options;
 using Microsoft.TeamFoundation.Build.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
-using ShellProgressBar;
 using System.Collections.Concurrent;
 
 namespace CasCap.Commands;
@@ -48,6 +46,9 @@ internal class GenerateCommand(
 
     [Option("--githubactions", Description = "Convert to GitHub Actions (also forces inline to true) [default: false]")]
     public bool GitHubActions { get; }
+
+    [Option("--target-server", Description = "Generate Azure DevOps Server-compatible stage start rules [default: Azure DevOps Services].")]
+    public bool TargetServer { get; }
 
     [Option("--create-directory", Description = "Create the destination directory if it does not exist [default: false]")]
     public bool CreateDirectory { get; }
@@ -128,25 +129,22 @@ internal class GenerateCommand(
 
         _console.WriteLine($"Pre-loading relevant Azure DevOps objects, this may take some time...");
 
-        pbar = new ProgressBar(1, $"Loading build definition references...", ProgressBarOptions);
+        _console.WriteLine("Loading build definition references...");
         buildDefinitionReferences = await BuildClient.GetDefinitionsAsync(Project.Id);
-        pbar.Tick($"{buildDefinitionReferences.Count} build definition reference(s) retrieved.");
-        pbar.Dispose();
+        _console.WriteLine($"{buildDefinitionReferences.Count} build definition reference(s) retrieved.");
         buildDefinitions = [];
 
-        pbar = new ProgressBar(1, $"Loading release definitions...", ProgressBarOptions);
+        _console.WriteLine("Loading release definitions...");
         releaseDefinitions = await ReleaseClient.GetReleaseDefinitionsAsync(Project.Id);
-        pbar.Tick($"{releaseDefinitions.Count} release definition(s) retrieved.");
-        pbar.Dispose();
+        _console.WriteLine($"{releaseDefinitions.Count} release definition(s) retrieved.");
 
-        pbar = new ProgressBar(1, $"Loading task groups...", ProgressBarOptions);
+        _console.WriteLine("Loading task groups...");
         var taskGroups = await TaskAgentClient.GetTaskGroupsAsync(Project.Id);
-        pbar.Tick($"{taskGroups.Count} task group(s) retrieved.");
-        pbar.Dispose();
+        _console.WriteLine($"{taskGroups.Count} task group(s) retrieved.");
         var taskGroupMap = taskGroups.ToDictionary(k => new TaskGroupVersion(k.Id, k.Version.Major), v => v);
         var taskGroupTemplateMap = new ConcurrentDictionary<TaskGroupVersion, Template>();
 
-        pbar = new ProgressBar(1, $"Loading extensions...", ProgressBarOptions);
+        _console.WriteLine("Loading extensions...");
         var tasks = await ApiSvc.GetAllExtensions(organisation.AbsoluteUri.TrimEnd('/'));
         if (tasks is null)
         {
@@ -156,8 +154,7 @@ internal class GenerateCommand(
         foreach (var task in tasks)
             //a catalogue entry with no name cannot be matched to a step input, so it is not indexed
             task.InputMap = task.Inputs?.Where(p => p.Name is not null).ToDictionary(k => k.Name!, v => v);
-        pbar.Tick($"{tasks.Count} installed extension(s) retrieved.");
-        pbar.Dispose();
+        _console.WriteLine($"{tasks.Count} installed extension(s) retrieved.");
         var azureDevOpsTaskMap = new Dictionary<Guid, Dictionary<int, TaskObj>>();
         foreach (var id in tasks.Select(p => p.Id).Distinct())
         {
@@ -172,10 +169,9 @@ internal class GenerateCommand(
             }
         }
 
-        pbar = new ProgressBar(1, $"Loading variable groups...", ProgressBarOptions);
+        _console.WriteLine("Loading variable groups...");
         var variableGroups = await TaskAgentClient.GetVariableGroupsAsync(Project.Id);
-        pbar.Tick($"{variableGroups.Count} variable group(s) retrieved.");
-        pbar.Dispose();
+        _console.WriteLine($"{variableGroups.Count} variable group(s) retrieved.");
         var variableGroupMap = variableGroups.ToDictionary(k => k.Id, v => v);
 
         //new-up collection to store build/release definitions and pipelines
@@ -195,14 +191,9 @@ internal class GenerateCommand(
                 _console.WriteLine();
             }
 
-            var dtStart = DateTime.UtcNow;
-            pbar = new ProgressBar(buildDefinitionReferences.Count, $"Retrieving {buildDefinitionReferences.Count} full build definition reference(s)...", ProgressBarOptions) { EstimatedDuration = TimeSpan.FromMilliseconds(buildDefinitionReferences.Count * 100) };
-
-            var processedDefinitionCount = 0;
+            var progress = new ProgressReporter(_console.Out, "Retrieving build definitions", buildDefinitionReferences.Count);
             await Parallel.ForEachAsync(buildDefinitionReferences, async (definitionReference, token) =>
                 await ProcessDefinition(definitionReference));
-
-            pbar.Dispose();
 
             async Task ProcessDefinition(BuildDefinitionReference definitionReference)
             {
@@ -216,30 +207,19 @@ internal class GenerateCommand(
                 else
                     errors.Enqueue($"Retrieval of build definition id {definitionReference.Id} '{definitionReference.Name}' failed");
 
-                Interlocked.Increment(ref processedDefinitionCount);
-                pbar.Tick(processedDefinitionCount, $"Retrieved {processedDefinitionCount} of {buildDefinitionReferences.Count} full build definition(s).");
-                pbar.EstimatedDuration = TimeSpan.FromMilliseconds((buildDefinitionReferences.Count - processedDefinitionCount)
-                    * DateTime.UtcNow.Subtract(dtStart).TotalMilliseconds / processedDefinitionCount);
+                progress.Advance();
             }
         }
 
         //2) process all build definitions
         if (!buildDefinitions.IsNullOrEmpty())
         {
-            var dtStart = DateTime.UtcNow;
-            pbar = new ProgressBar(buildDefinitions.Count, $"Processing {buildDefinitions.Count} classic designer build definition(s)...", ProgressBarOptions) { EstimatedDuration = TimeSpan.FromMilliseconds(buildDefinitions.Count * 100) };
-
-            var processedDefinitionCount = 0;
+            var progress = new ProgressReporter(_console.Out, "Processing build definitions", buildDefinitions.Count);
             if (Parallelism)
                 Parallel.ForEach(buildDefinitions, new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount }, buildDefinition => ProcessDefinition(buildDefinition));
             else
                 foreach (var buildDefinition in buildDefinitions)
                     ProcessDefinition(buildDefinition);
-
-            pbar.Dispose();
-            //TODO(#373): ShellProgressBar corrupts its own output, so a blank line follows every bar.
-            //https://github.com/f2calv/yamlizr/issues/373
-            _console.WriteLine();
 
             void ProcessDefinition(BuildDefinition buildDefinition)
             {
@@ -262,10 +242,7 @@ internal class GenerateCommand(
                 else
                     results.Add((buildDefinition, null, pipeline));
 
-                Interlocked.Increment(ref processedDefinitionCount);
-                pbar.Tick(processedDefinitionCount, $"{nameof(YamlPipelineGenerator)} processed {processedDefinitionCount} of {buildDefinitions.Count} build definition(s).");
-                pbar.EstimatedDuration = TimeSpan.FromMilliseconds((buildDefinitions.Count - processedDefinitionCount)
-                    * DateTime.UtcNow.Subtract(dtStart).TotalMilliseconds / processedDefinitionCount);
+                progress.Advance();
             }
         }
 
@@ -279,20 +256,13 @@ internal class GenerateCommand(
                 _console.WriteLine($" Filter set to '{Filter}', {releaseDefinitions.Count} release definition(s) match filter.");
             }
 
-            var dtStart = DateTime.UtcNow;
-            pbar = new ProgressBar(releaseDefinitions.Count, $"Processing {releaseDefinitions.Count} release definition(s)...", ProgressBarOptions) { EstimatedDuration = TimeSpan.FromMilliseconds(releaseDefinitions.Count * 100) };
-
-            var processedDefinitionCount = 0;
+            var progress = new ProgressReporter(_console.Out, "Processing release definitions", releaseDefinitions.Count);
             if (Parallelism)
                 await Parallel.ForEachAsync(releaseDefinitions, async (releaseDefinition, token) =>
                     await ProcessDefinition(releaseDefinition));
             else
                 foreach (var releaseDefinition in releaseDefinitions)
                     await ProcessDefinition(releaseDefinition);
-
-            pbar.Dispose();
-            //TODO(#373): see the note on the build definition bar above.
-            _console.WriteLine();
 
             async Task ProcessDefinition(ReleaseDefinition releaseDefinition)
             {
@@ -306,7 +276,8 @@ internal class GenerateCommand(
                     taskGroupTemplateMap,
                     variableGroupMap,
                     InlineTaskGroups,
-                    PhaseType
+                    PhaseType,
+                    TargetServer
                     );
 
                 var pipeline = generator.GenPipeline();
@@ -317,20 +288,13 @@ internal class GenerateCommand(
                 else
                     results.Add((null, releaseDefinition, pipeline));
 
-                Interlocked.Increment(ref processedDefinitionCount);
-                pbar.Tick(processedDefinitionCount, $"{nameof(YamlPipelineGenerator)} processed {processedDefinitionCount} of {releaseDefinitions.Count} release definition(s).");
-                pbar.EstimatedDuration = TimeSpan.FromMilliseconds((releaseDefinitions.Count - processedDefinitionCount)
-                    * DateTime.UtcNow.Subtract(dtStart).TotalMilliseconds / processedDefinitionCount);
+                progress.Advance();
             }
         }
 
         //TODO(#182): construct multi-stage pipelines by pre-pending the build stage onto the release
         //environment stages, connecting the two definitions via the Azure DevOps artifact.
         //https://github.com/f2calv/yamlizr/issues/182
-
-        //new-up Sam Smith's library
-        //https://github.com/samsmithnz/AzurePipelinesToGitHubActionsConverter
-        var conversion = new Conversion(false);
 
         var fileCounter = 0;
 
@@ -345,15 +309,8 @@ internal class GenerateCommand(
 
             var definitions = results.Where(p => p.buildDefinition is not null).ToList();
 
-            var dtStart = DateTime.UtcNow;
-            pbar = new ProgressBar(definitions.Count, $"Persisting {definitions.Count} build pipeline(s) to disk{(GitHubActions ? " with GitHub Actions conversion" : string.Empty)}...", ProgressBarOptions) { EstimatedDuration = TimeSpan.FromMilliseconds(releaseDefinitions.Count * 100) };
-
-            var processedDefinitionCount = 0;
+            var progress = new ProgressReporter(_console.Out, "Writing build pipelines", definitions.Count);
             await Parallel.ForEachAsync(definitions, async (result, token) => await ProcessDefinition(result));
-
-            pbar.Dispose();
-            //TODO(#373): see the note on the build definition bar above.
-            _console.WriteLine();
 
             async Task ProcessDefinition((BuildDefinition? buildDefinition, ReleaseDefinition? releaseDefinition, Pipeline pipeline) result)
             {
@@ -361,10 +318,7 @@ internal class GenerateCommand(
                 var buildDefinition = result.buildDefinition ?? throw new InvalidOperationException("a build conversion result carried no build definition.");
                 var fileCount = await WriteYAML(result.pipeline, buildDefinition.Id, buildDefinition.Name, azureDevOpsPath, gitHubPath);
                 Interlocked.Add(ref fileCounter, fileCount);
-                Interlocked.Increment(ref processedDefinitionCount);
-                pbar.Tick(processedDefinitionCount, $"{AppDomain.CurrentDomain.FriendlyName} persisted {processedDefinitionCount} of {definitions.Count} build pipeline(s) to disk{(GitHubActions ? " with GitHub Actions conversion" : string.Empty)}.");
-                pbar.EstimatedDuration = TimeSpan.FromMilliseconds((definitions.Count - processedDefinitionCount)
-                    * DateTime.UtcNow.Subtract(dtStart).TotalMilliseconds / processedDefinitionCount);
+                progress.Advance();
             }
         }
 
@@ -379,15 +333,8 @@ internal class GenerateCommand(
 
             var definitions = results.Where(p => p.releaseDefinition is not null).ToList();
 
-            var dtStart = DateTime.UtcNow;
-            pbar = new ProgressBar(definitions.Count, $"Persisting {definitions.Count} release pipeline(s) to disk{(GitHubActions ? " with GitHub Actions conversion" : string.Empty)}...", ProgressBarOptions) { EstimatedDuration = TimeSpan.FromMilliseconds(releaseDefinitions.Count * 100) };
-
-            var processedDefinitionCount = 0;
+            var progress = new ProgressReporter(_console.Out, "Writing release pipelines", definitions.Count);
             await Parallel.ForEachAsync(definitions, async (result, token) => await ProcessDefinition(result));
-
-            pbar.Dispose();
-            //TODO(#373): see the note on the build definition bar above.
-            _console.WriteLine();
 
             async Task ProcessDefinition((BuildDefinition? buildDefinition, ReleaseDefinition? releaseDefinition, Pipeline pipeline) result)
             {
@@ -395,10 +342,7 @@ internal class GenerateCommand(
                 var releaseDefinition = result.releaseDefinition ?? throw new InvalidOperationException("a release conversion result carried no release definition.");
                 var fileCount = await WriteYAML(result.pipeline, releaseDefinition.Id, releaseDefinition.Name, azureDevOpsPath, gitHubPath);
                 Interlocked.Add(ref fileCounter, fileCount);
-                Interlocked.Increment(ref processedDefinitionCount);
-                pbar.Tick(processedDefinitionCount, $"{AppDomain.CurrentDomain.FriendlyName} persisted {processedDefinitionCount} of {definitions.Count} release pipeline(s) to disk{(GitHubActions ? " with GitHub Actions conversion" : string.Empty)}.");
-                pbar.EstimatedDuration = TimeSpan.FromMilliseconds((definitions.Count - processedDefinitionCount)
-                    * DateTime.UtcNow.Subtract(dtStart).TotalMilliseconds / processedDefinitionCount);
+                progress.Advance();
             }
         }
 
@@ -418,13 +362,19 @@ internal class GenerateCommand(
             if (GitHubActions)
                 try
                 {
-                    var gitHubYAML = conversion.ConvertAzurePipelineToGitHubAction(azureDevOpsYAML);
-                    if (gitHubYAML is not null && !string.IsNullOrWhiteSpace(gitHubYAML.actionsYaml))
+                    var gitHubYAML = pipeline.ToGitHubActions();
+                    if (!string.IsNullOrWhiteSpace(gitHubYAML))
                     {
+                        foreach (var warning in pipeline.GetGitHubActionsWarnings())
+                            warnings.Enqueue($"definition id {Id} '{Name}': {warning}");
                         var gitHubDefPath = Path.Combine(gitHubPath, filename);
-                        File.WriteAllText(gitHubDefPath, gitHubYAML.actionsYaml);
+                        await File.WriteAllTextAsync(gitHubDefPath, gitHubYAML);
                         count++;
                     }
+                }
+                catch (NotSupportedException ex)
+                {
+                    errors.Enqueue($"definition id {Id} '{Name}' GitHub Actions conversion failed: {ex.Message} An older workflow file may still exist.");
                 }
                 catch (Exception ex)
                 {

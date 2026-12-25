@@ -51,6 +51,7 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
 | `--phasetype` | Release phase type, default `AgentBasedDeployment`; other enum choices are not a fidelity guarantee. |
 | `--inline` | Expands task groups into the calling job instead of separate template files. |
 | `--githubactions` | Also converts to GitHub Actions; forces task groups inline. |
+| `--target-server` | Targets Azure DevOps Server; manual-only stages are disabled until their YAML is edited. |
 | `--parallelism` | Parallel conversion; definition retrieval and output already use parallel loops. |
 
 ## Behavior and Limits
@@ -63,10 +64,19 @@ The [`generate` contract](https://github.com/f2calv/yamlizr/blob/main/src/CasCap
   from earlier runs are not removed. Treat generated YAML and logs as potentially sensitive.
 - Missing credentials, invalid organization URI, project lookup and connection failures return `1`.
   Collected conversion errors and warnings can still end with `0`: inspect the final summary.
-- Unsupported triggers, artifacts, approvals, gates and flattening losses need manual review.
+- Unsupported triggers, artifacts, approvals and gates need manual review. GitHub Actions variable
+  groups and job cancellation timeouts also require manual recreation.
+- For each reported deployment environment, create or inspect it and configure checks before running.
+  Azure DevOps can create a missing environment without checks; deployment jobs do not themselves
+  enforce approvals. Post-deployment checks have no direct equivalent; consider a check before the
+  next stage.
+- GitHub Actions conversion fails explicitly for deployment jobs, manual or conditional stage start
+  rules, and conditional jobs within stages. An older workflow from a previous run can remain in the
+  output directory.
   See the detailed [conversion coverage](https://github.com/f2calv/yamlizr/blob/main/README.md#conversion-coverage).
 - There is no automatic generated-YAML preview validation in this command and no CLI-level retry or
   rate limiter. A successful conversion is not proof that a pipeline will deploy correctly.
+- Progress is reported as periodic plain-text lines suitable for terminals and redirected logs.
 
 ## Configuration
 
@@ -122,7 +132,7 @@ Never commit a token; container environment values remain inspectable.
 
 ## Dependency Graph
 
-The CLI references the conversion library in this repository and these seven runtime packages.
+The CLI references the conversion library in this repository and these six runtime packages.
 Release consumes the published CasCap.Common.Configuration 5.3.0 package; Debug substitutes its
 sibling source project.
 See the [conversion flow](https://github.com/f2calv/yamlizr/blob/main/README.md#data-flow)
@@ -137,11 +147,10 @@ graph TD
   cli --> hostingcommand[McMaster.Extensions.Hosting.CommandLine]
   cli --> secrets[Microsoft.Extensions.Configuration.UserSecrets]
   cli --> hosting[Microsoft.Extensions.Hosting]
-  cli --> progress[ShellProgressBar]
   classDef owned fill:#dbeafe,stroke:#1d4ed8,color:#1e3a8a
   classDef published fill:#dcfce7,stroke:#15803d,color:#14532d
   class cli owned
-  class library,configuration,fonts,command,hostingcommand,secrets,hosting,progress published
+  class library,configuration,fonts,command,hostingcommand,secrets,hosting published
 ```
 
 The diagram is supplemental; registry renderers may not render Mermaid. See the

@@ -12,8 +12,12 @@ namespace CasCap.Api.AzureDevOps.Tests.Integration;
 /// </remarks>
 [Trait("Category", "Integration")]
 [Trait("Category", "Live")]
-public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output)
+public class PipelineValidationTests : TestBase
 {
+    private const string CmdLineTask = "CmdLine";
+    private const string ScriptInput = "script";
+    private const string EchoScript = "echo hello";
+
     private const string NoValidationPipeline =
         "No validation pipeline configured, set CasCap:AzureDevOpsOptions:ValidationPipelineId to the id of yamlizr.test.validation.";
 
@@ -35,7 +39,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
               displayName: Say hello
             """);
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
         Assert.NotNull(result.FinalYaml);
         Assert.NotEmpty(result.FinalYaml);
     }
@@ -55,8 +59,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
               - script: echo hello
             """);
 
-        Assert.False(result.IsValid);
-        Assert.Contains("invalid name", result.Message, StringComparison.OrdinalIgnoreCase);
+        PreviewAssertions.RejectedForReason(result, "invalid name");
     }
 
     //the generator emitted exactly this until template parameters became a sequence
@@ -72,8 +75,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
             - script: echo ${{ parameters.greeting }}
             """);
 
-        Assert.False(result.IsValid);
-        Assert.Contains("mapping was not expected", result.Message, StringComparison.OrdinalIgnoreCase);
+        PreviewAssertions.RejectedForReason(result, "mapping was not expected");
     }
 
     [Fact]
@@ -106,7 +108,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
               - script: echo three
             """);
 
-        Assert.True(result.IsValid, result.Message);
+        PreviewAssertions.Accepted(result);
     }
 
     /// <summary>
@@ -135,14 +137,152 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
         await AssertGeneratedYamlIsAccepted("Agent job", "Agent job", "Agent job");
     }
 
+    // https://github.com/f2calv/yamlizr/issues/428
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedYaml_WithoutAutomaticTriggers_IsAccepted(bool release)
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
+        Pipeline? pipeline;
+        if (release)
+        {
+            var definition = YamlizrTestData.ReleaseDefinition("Dev");
+            var task = definition.Environments[0].DeployPhases[0].WorkflowTasks[0];
+            task.Version = "2.*";
+            task.Inputs[ScriptInput] = EchoScript;
+            pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
+        }
+        else
+        {
+            var step = YamlizrTestData.Step(
+                YamlizrTestData.KnownTaskId,
+                versionSpec: "2.*",
+                inputs: new Dictionary<string, string> { [ScriptInput] = EchoScript });
+            pipeline = YamlizrTestData.Generator(YamlizrTestData.BuildDefinition(step), taskMap).GenPipeline();
+        }
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        PreviewAssertions.Accepted(result);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/374
+    [Fact]
+    public async Task GeneratedYaml_WithDeploymentEnvironment_IsAccepted()
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var release = YamlizrTestData.ReleaseDefinitionWithPhases("PRD", "deploy", "Second");
+        var environment = release.Environments[0];
+        environment.PreDeployApprovals = new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.ReleaseDefinitionApprovals
+        {
+            Approvals = [new() { IsAutomated = false }],
+        };
+        foreach (var task in environment.DeployPhases.Select(phase => phase.WorkflowTasks[0]))
+        {
+            task.Version = "2.*";
+            task.Inputs[ScriptInput] = EchoScript;
+        }
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
+        var pipeline = YamlizrTestData.Generator(release, taskMap).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        PreviewAssertions.Accepted(result);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/427
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedYaml_WithReleaseStartRules_IsAccepted(bool targetServer)
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var release = YamlizrTestData.ReleaseDefinition("Dev", "Test", "FanIn", "Manual", "Blocked");
+        var conditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.EnvironmentState;
+        release.Environments[2].Conditions =
+        [
+            new() { ConditionType = conditionType, Name = "Dev", Value = "4" },
+            new() { ConditionType = conditionType, Name = "Test", Value = "4" },
+        ];
+        release.Environments[3].Conditions = [];
+        release.Environments[4].Conditions =
+        [
+            new()
+            {
+                ConditionType = Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.Conditions.ConditionType.Artifact,
+                Name = "sample",
+                Value = "main",
+            },
+        ];
+        foreach (var environment in release.Environments)
+        {
+            var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)environment.DeployPhases[0];
+            phase.WorkflowTasks[0].Version = "2.*";
+            phase.WorkflowTasks[0].Inputs[ScriptInput] = EchoScript;
+        }
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
+        var pipeline = YamlizrTestData.Generator(release, taskMap, targetServer: targetServer).GenPipeline();
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        PreviewAssertions.Accepted(result);
+    }
+
+    // https://github.com/f2calv/yamlizr/issues/376
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GeneratedYaml_WithSingleJobSettings_IsAccepted(bool release)
+    {
+        Assert.SkipUnless(CanValidate, NoValidationPipeline);
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
+        Pipeline? pipeline;
+        if (release)
+        {
+            var definition = YamlizrTestData.ReleaseDefinition("Dev");
+            var environment = definition.Environments[0];
+            environment.Variables["sample"] = new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.ConfigurationVariableValue { Value = "value" };
+            var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)environment.DeployPhases[0];
+            phase.DeploymentInput.Condition = "always()";
+            phase.DeploymentInput.TimeoutInMinutes = 30;
+            phase.DeploymentInput.JobCancelTimeoutInMinutes = 5;
+            phase.WorkflowTasks[0].Version = "2.*";
+            phase.WorkflowTasks[0].Inputs[ScriptInput] = EchoScript;
+            pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
+        }
+        else
+        {
+            var step = YamlizrTestData.Step(
+                YamlizrTestData.KnownTaskId,
+                versionSpec: "2.*",
+                inputs: new Dictionary<string, string> { [ScriptInput] = EchoScript });
+            var definition = YamlizrTestData.BuildDefinition(step);
+            var phase = ((Microsoft.TeamFoundation.Build.WebApi.DesignerProcess)definition.Process).Phases[0];
+            phase.Condition = "always()";
+            phase.JobTimeoutInMinutes = 30;
+            phase.JobCancelTimeoutInMinutes = 5;
+            pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
+        }
+        Assert.NotNull(pipeline);
+
+        var result = await Validate(pipeline.ToString());
+
+        PreviewAssertions.Accepted(result);
+    }
+
     private async Task AssertGeneratedYamlIsAccepted(params string[] phaseNames)
     {
         //CmdLine really exists, because Azure DevOps rejects a reference to a task it cannot resolve
-        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
         var step = YamlizrTestData.Step(
             YamlizrTestData.KnownTaskId,
             versionSpec: "2.*",
-            inputs: new Dictionary<string, string> { ["script"] = "echo hello" });
+            inputs: new Dictionary<string, string> { [ScriptInput] = EchoScript });
 
         var definition = YamlizrTestData.BuildDefinitionWithPhases("Azure Pipelines", step, phaseNames);
         var pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
@@ -152,7 +292,7 @@ public class PipelineValidationTests(ITestOutputHelper output) : TestBase(output
 
         var result = await Validate(yaml);
 
-        Assert.True(result.IsValid, $"{result.Message}{Environment.NewLine}{yaml}");
+        PreviewAssertions.Accepted(result);
     }
 
     private Task<PipelineValidationResult> Validate(string yaml)

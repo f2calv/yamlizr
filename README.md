@@ -199,6 +199,7 @@ Use a fresh output directory when comparing runs: files from earlier runs are no
 `--githubactions` forces task groups to be inlined. The final summary includes conversion warnings
 and collected errors, but the command can still return `0` with conversion errors; a zero exit
 code is not proof of complete conversion. See [Conversion Coverage](#conversion-coverage).
+Use `--target-server` when the destination is Azure DevOps Server rather than Services.
 
 ## Configuration
 
@@ -343,9 +344,9 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Job condition, timeout and cancel timeout | ✅ | |
 | Agent queue | ✅ | Becomes the pipeline `pool`. |
 | Continuous integration trigger | ✅ | Including branch and path include/exclude filters, and batching. |
-| Pull request, scheduled and build completion triggers | ❌ | Reported in the run summary. |
+| Pull request, scheduled and build completion triggers | ❌ | Reported in the run summary for manual recreation. `pr: none` prevents implied pull request runs. |
 | Server and deployment group phases | ❌ | Only agent phases are converted. |
-| A definition with exactly one job | ⚠️ | Flattened to a bare step list, dropping a non-default job condition, see [issue #376](https://github.com/f2calv/yamlizr/issues/376). |
+| A definition with exactly one job | ✅ | Retains a job when its settings cannot be represented by a bare step list. |
 
 ### Release Definitions
 
@@ -355,11 +356,12 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Deploy phases matching `--phasetype` | ✅ | Defaults to `AgentBasedDeployment`. |
 | Job `dependsOn` within a stage | ✅ | Sequential, in rank order. |
 | Job condition, timeout and cancel timeout | ✅ | |
-| Stage `dependsOn` | ❌ | Classic stage dependencies and conditions are not mapped. With no explicit dependency, Azure Pipelines runs stages sequentially in declaration order, not according to the classic graph. |
+| Release triggers | ❌ | Reported in the run summary for manual recreation. Generated releases use `trigger: none` and `pr: none`. |
+| Stage start rules | ⚠️ | Release-created and successful-stage dependencies are mapped explicitly. Manual-only stages use `trigger: manual` on Services; Server output is disabled until edited. Unsupported rules, schedules, missing dependencies and cycles are disabled and reported. |
 | Release artifacts | ❌ | A generated release pipeline therefore has no inputs. |
-| Pre- and post-deployment approvals and gates | ❌ | Detected and reported, but not converted, see [issue #374](https://github.com/f2calv/yamlizr/issues/374). A generated release pipeline deploys straight through where the classic definition had a gate. |
+| Pre- and post-deployment approvals and gates | ⚠️ | Stages with manual approvals or gates reference an environment through deployment jobs. Approval entries and gate types are reported, but checks must be configured separately before running. Post-deployment checks have no direct equivalent. |
 | Deploy phases other than `--phasetype` | ❌ | Reported per stage. |
-| A definition with exactly one stage | ⚠️ | Flattened, dropping stage-level variables and variable groups, see [issue #376](https://github.com/f2calv/yamlizr/issues/376). |
+| A definition with exactly one stage | ✅ | Retains the stage when its settings cannot be represented without it. |
 
 ### Steps, Variables and Task Groups
 
@@ -370,15 +372,26 @@ generated YAML** and must be re-created by hand. Progress on closing these gaps 
 | Task group parameters | ✅ | Become template parameters. |
 | Variables | ✅ | Pipeline, stage and environment scope. |
 | Variable groups | ✅ | Emitted as a `group` reference. |
-| GitHub Actions workflows | ✅ | With `--githubactions`, via [AzurePipelinesToGitHubActionsConverter](https://github.com/samsmithnz/AzurePipelinesToGitHubActionsConverter). |
+| GitHub Actions workflows | ⚠️ | With `--githubactions`, via [AzurePipelinesToGitHubActionsConverter](https://github.com/samsmithnz/AzurePipelinesToGitHubActionsConverter). Variable groups and job cancellation timeouts need manual recreation. Deployment jobs, manual or conditional stage rules, and conditional jobs within stages stop GitHub conversion rather than silently losing protections. |
 | Steps referencing an extension not installed in the organisation | ❌ | Reported by display name and task id. |
 | Steps whose task version cannot be parsed | ❌ | Reported by display name and task id. |
 | Combined build plus release multi-stage pipelines | ❌ | Build and release definitions are emitted as separate files. |
 
-Azure Pipelines' [default stage ordering](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/stages?view=azure-devops)
-is sequential; the CLI's warning describing stages as concurrent should not be taken as the execution
-contract. Also re-supply secret values and service connections in the destination rather than assuming
-they were exported or migrated.
+Re-supply secret values and service connections in the destination rather than assuming they were
+exported or migrated. A disabled Server stage requires its YAML to be edited; it does not offer a
+manual-start button.
+
+For each environment named in the conversion summary, [create or inspect the environment and configure
+its approvals and checks](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/approvals)
+before running. Azure DevOps can automatically create a missing environment **without checks**:
+the deployment job alone does not enforce approval. The summary distinguishes pre- and
+post-deployment approval entries and gate types without printing approver names. Environment checks
+run before a stage, not after deployment; consider a check before the next stage for post-deployment
+requirements.
+
+Builds without a converted continuous integration trigger use `trigger: none`. GitHub Actions
+conversion omits disabled push and pull request events and adds `workflow_dispatch` when there is
+no converted push trigger. Inspect the converted workflow and recreate unsupported triggers manually.
 
 ## Development
 

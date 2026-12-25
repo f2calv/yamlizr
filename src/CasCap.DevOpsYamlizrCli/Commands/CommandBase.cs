@@ -7,7 +7,6 @@ using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi;
 using Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Clients;
 using Microsoft.VisualStudio.Services.WebApi;
-using ShellProgressBar;
 using System.Collections.Concurrent;
 
 namespace CasCap.Commands;
@@ -37,11 +36,7 @@ public abstract class CommandBase
     /// <param name="logger">Logger for diagnostics.</param>
     /// <param name="loggerFactory">Factory for loggers created later in the run.</param>
     /// <param name="console">Console to write progress and results to.</param>
-    //TODO(#373): the suppression covers pbar and childPBar only, and CS8618 is reported here rather
-    //than at the field, so it has to sit on the constructor. It goes when the progress bar does.
-#pragma warning disable CS8618 // Non-nullable field is uninitialized. Consider declaring as nullable.
     protected CommandBase(ILogger<CommandBase> logger, ILoggerFactory loggerFactory, IConsole console)
-#pragma warning restore CS8618 // Non-nullable field is uninitialized. Consider declaring as nullable.
     {
         _logger = logger;
         _loggerFactory = loggerFactory;
@@ -86,40 +81,6 @@ public abstract class CommandBase
 
     /// <summary>Fully loaded release definitions.</summary>
     protected List<ReleaseDefinition> releaseDefinitions = [];
-
-    //TODO(#373): ShellProgressBar cannot express a bar that does not exist yet, and every use site
-    //assigns one immediately before using it. Annotating the two fields would put a null test on all
-    //forty use sites for a type that issue #373 proposes deleting outright.
-    //https://github.com/f2calv/yamlizr/issues/373
-    /// <summary>Progress bar for the current top-level operation.</summary>
-    protected ProgressBar pbar;
-
-    /// <summary>Appearance of <see cref="pbar"/>.</summary>
-    protected ProgressBarOptions ProgressBarOptions { get; set; } = new ProgressBarOptions
-    {
-        ProgressCharacter = '─',
-        ForegroundColor = ConsoleColor.Yellow,
-        ForegroundColorDone = ConsoleColor.DarkGreen,
-        BackgroundColor = ConsoleColor.DarkGray,
-        BackgroundCharacter = '\u2593',
-        ProgressBarOnBottom = true,
-        ShowEstimatedDuration = true,
-    };
-
-    /// <summary>Progress bar nested inside <see cref="pbar"/>.</summary>
-    protected ChildProgressBar childPBar;
-
-    /// <summary>Appearance of <see cref="childPBar"/>.</summary>
-    protected ProgressBarOptions ChildProgressBarOptions { get; set; } = new ProgressBarOptions
-    {
-        ProgressCharacter = '─',
-        ForegroundColor = ConsoleColor.Yellow,
-        ForegroundColorDone = ConsoleColor.DarkGreen,
-        BackgroundColor = ConsoleColor.DarkGray,
-        BackgroundCharacter = '\u2593',
-        DisplayTimeInRealTime = true,
-        CollapseWhenFinished = true,
-    };
 
     /// <summary>Resolves the named team project and stores it in <see cref="_project"/>.</summary>
     /// <param name="project">Team project name.</param>
