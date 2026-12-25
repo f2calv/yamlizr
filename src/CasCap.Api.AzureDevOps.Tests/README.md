@@ -77,8 +77,9 @@ the loop, so it does not prove every matching definition converted. Preview acce
 not semantic equivalence, runtime success or preservation of approvals and gates.
 
 Deployment-job previews require the referenced environments to exist and be authorized for the
-validation pipeline. The default release fixture uses `Test` and `Prod`; the synthetic deployment
-test uses `Prod`. A missing or unauthorized environment causes preview rejection.
+validation pipeline. The default release fixture uses `TST` and `PRD`; the synthetic deployment
+test uses `PRD`. A preview never creates a missing environment, so create both once and allow the
+validation pipeline to use them. A missing or unauthorized environment causes preview rejection.
 
 The fixtures are provisioned by
 [New-FixtureDefinitions.ps1](../../.scripts/New-FixtureDefinitions.ps1)

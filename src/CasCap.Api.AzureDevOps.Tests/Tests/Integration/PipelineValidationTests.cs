@@ -170,7 +170,7 @@ public class PipelineValidationTests : TestBase
     public async Task GeneratedYaml_WithDeploymentEnvironment_IsAccepted()
     {
         Assert.SkipUnless(CanValidate, NoValidationPipeline);
-        var release = YamlizrTestData.ReleaseDefinitionWithPhases("Prod", "deploy", "Second");
+        var release = YamlizrTestData.ReleaseDefinitionWithPhases("PRD", "deploy", "Second");
         var environment = release.Environments[0];
         environment.PreDeployApprovals = new Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.ReleaseDefinitionApprovals
         {
