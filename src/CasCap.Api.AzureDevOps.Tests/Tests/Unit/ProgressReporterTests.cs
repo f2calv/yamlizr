@@ -26,7 +26,7 @@ public class ProgressReporterTests
         var progressLines = lines.Where(line => line.StartsWith("Processing builds:", StringComparison.Ordinal)).ToArray();
         Assert.Equal("Processing builds: 0/100", progressLines[0]);
         Assert.Equal("Processing builds: 100/100", progressLines[^1]);
-        var counts = progressLines.Select(line => int.Parse(line.Split(':', '/')[1])).ToArray();
+        var counts = progressLines.Select(line => int.Parse(line[(line.IndexOf(':') + 1)..line.IndexOf('/')])).ToArray();
         Assert.Equal(counts.Order(), counts);
         Assert.Equal(counts.Length, counts.Distinct().Count());
         Assert.DoesNotContain('\u001b', text);

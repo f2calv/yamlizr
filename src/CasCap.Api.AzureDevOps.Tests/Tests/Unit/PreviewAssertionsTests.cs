@@ -8,25 +8,27 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "PreviewDiagnostics")]
 public class PreviewAssertionsTests
 {
+    private const string SensitiveContent = "synthetic-sensitive-content";
+
     [Fact]
     public void Accepted_RejectedResponse_DoesNotIncludeServerContent()
     {
-        var result = new PipelineValidationResult { IsValid = false, Message = "synthetic-sensitive-content" };
+        var result = new PipelineValidationResult { IsValid = false, Message = SensitiveContent };
 
         var exception = Assert.ThrowsAny<XunitException>(() => PreviewAssertions.Accepted(result));
 
-        Assert.DoesNotContain("synthetic-sensitive-content", exception.Message);
+        Assert.DoesNotContain(SensitiveContent, exception.Message);
         Assert.Contains("rejected", exception.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
     public void RejectedForReason_UnexpectedResponse_DoesNotIncludeServerContent()
     {
-        var result = new PipelineValidationResult { IsValid = false, Message = "synthetic-sensitive-content" };
+        var result = new PipelineValidationResult { IsValid = false, Message = SensitiveContent };
 
         var exception = Assert.ThrowsAny<XunitException>(() => PreviewAssertions.RejectedForReason(result, "expected reason"));
 
-        Assert.DoesNotContain("synthetic-sensitive-content", exception.Message);
+        Assert.DoesNotContain(SensitiveContent, exception.Message);
         Assert.Contains("expected reason", exception.Message);
     }
 }

@@ -14,6 +14,10 @@ namespace CasCap.Api.AzureDevOps.Tests.Integration;
 [Trait("Category", "Live")]
 public class PipelineValidationTests : TestBase
 {
+    private const string CmdLineTask = "CmdLine";
+    private const string ScriptInput = "script";
+    private const string EchoScript = "echo hello";
+
     private const string NoValidationPipeline =
         "No validation pipeline configured, set CasCap:AzureDevOpsOptions:ValidationPipelineId to the id of yamlizr.test.validation.";
 
@@ -140,14 +144,14 @@ public class PipelineValidationTests : TestBase
     public async Task GeneratedYaml_WithoutAutomaticTriggers_IsAccepted(bool release)
     {
         Assert.SkipUnless(CanValidate, NoValidationPipeline);
-        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
         Pipeline? pipeline;
         if (release)
         {
             var definition = YamlizrTestData.ReleaseDefinition("Dev");
             var task = definition.Environments[0].DeployPhases[0].WorkflowTasks[0];
             task.Version = "2.*";
-            task.Inputs["script"] = "echo hello";
+            task.Inputs[ScriptInput] = EchoScript;
             pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
         }
         else
@@ -155,7 +159,7 @@ public class PipelineValidationTests : TestBase
             var step = YamlizrTestData.Step(
                 YamlizrTestData.KnownTaskId,
                 versionSpec: "2.*",
-                inputs: new Dictionary<string, string> { ["script"] = "echo hello" });
+                inputs: new Dictionary<string, string> { [ScriptInput] = EchoScript });
             pipeline = YamlizrTestData.Generator(YamlizrTestData.BuildDefinition(step), taskMap).GenPipeline();
         }
         Assert.NotNull(pipeline);
@@ -176,12 +180,12 @@ public class PipelineValidationTests : TestBase
         {
             Approvals = [new() { IsAutomated = false }],
         };
-        foreach (var phase in environment.DeployPhases)
+        foreach (var task in environment.DeployPhases.Select(phase => phase.WorkflowTasks[0]))
         {
-            phase.WorkflowTasks[0].Version = "2.*";
-            phase.WorkflowTasks[0].Inputs["script"] = "echo hello";
+            task.Version = "2.*";
+            task.Inputs[ScriptInput] = EchoScript;
         }
-        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
         var pipeline = YamlizrTestData.Generator(release, taskMap).GenPipeline();
         Assert.NotNull(pipeline);
 
@@ -218,9 +222,9 @@ public class PipelineValidationTests : TestBase
         {
             var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)environment.DeployPhases[0];
             phase.WorkflowTasks[0].Version = "2.*";
-            phase.WorkflowTasks[0].Inputs["script"] = "echo hello";
+            phase.WorkflowTasks[0].Inputs[ScriptInput] = EchoScript;
         }
-        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
         var pipeline = YamlizrTestData.Generator(release, taskMap, targetServer: targetServer).GenPipeline();
         Assert.NotNull(pipeline);
 
@@ -236,7 +240,7 @@ public class PipelineValidationTests : TestBase
     public async Task GeneratedYaml_WithSingleJobSettings_IsAccepted(bool release)
     {
         Assert.SkipUnless(CanValidate, NoValidationPipeline);
-        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
         Pipeline? pipeline;
         if (release)
         {
@@ -248,7 +252,7 @@ public class PipelineValidationTests : TestBase
             phase.DeploymentInput.TimeoutInMinutes = 30;
             phase.DeploymentInput.JobCancelTimeoutInMinutes = 5;
             phase.WorkflowTasks[0].Version = "2.*";
-            phase.WorkflowTasks[0].Inputs["script"] = "echo hello";
+            phase.WorkflowTasks[0].Inputs[ScriptInput] = EchoScript;
             pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();
         }
         else
@@ -256,7 +260,7 @@ public class PipelineValidationTests : TestBase
             var step = YamlizrTestData.Step(
                 YamlizrTestData.KnownTaskId,
                 versionSpec: "2.*",
-                inputs: new Dictionary<string, string> { ["script"] = "echo hello" });
+                inputs: new Dictionary<string, string> { [ScriptInput] = EchoScript });
             var definition = YamlizrTestData.BuildDefinition(step);
             var phase = ((Microsoft.TeamFoundation.Build.WebApi.DesignerProcess)definition.Process).Phases[0];
             phase.Condition = "always()";
@@ -274,11 +278,11 @@ public class PipelineValidationTests : TestBase
     private async Task AssertGeneratedYamlIsAccepted(params string[] phaseNames)
     {
         //CmdLine really exists, because Azure DevOps rejects a reference to a task it cannot resolve
-        var taskMap = YamlizrTestData.TaskMap("CmdLine", 2, "script");
+        var taskMap = YamlizrTestData.TaskMap(CmdLineTask, 2, ScriptInput);
         var step = YamlizrTestData.Step(
             YamlizrTestData.KnownTaskId,
             versionSpec: "2.*",
-            inputs: new Dictionary<string, string> { ["script"] = "echo hello" });
+            inputs: new Dictionary<string, string> { [ScriptInput] = EchoScript });
 
         var definition = YamlizrTestData.BuildDefinitionWithPhases("Azure Pipelines", step, phaseNames);
         var pipeline = YamlizrTestData.Generator(definition, taskMap).GenPipeline();

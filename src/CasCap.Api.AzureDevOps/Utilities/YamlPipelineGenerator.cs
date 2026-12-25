@@ -123,6 +123,8 @@ public class YamlPipelineGenerator(
         return pipeline.Stages.IsNullOrEmpty() && pipeline.Jobs.IsNullOrEmpty() && pipeline.Steps.IsNullOrEmpty() ? null : pipeline;
     }
 
+    private const string SucceededCondition = "succeeded()";
+
     private static bool CanFlattenStage(StageAzDO stage)
         => stage.DependsOn is null
             && stage.Condition is null
@@ -131,7 +133,7 @@ public class YamlPipelineGenerator(
             && stage.Pool is null;
 
     private static bool CanFlattenJob(Job job)
-        => (job.condition is null || job.condition.Equals("succeeded()", StringComparison.OrdinalIgnoreCase))
+        => (job.condition is null || job.condition.Equals(SucceededCondition, StringComparison.OrdinalIgnoreCase))
             && job.dependsOn is null
             && job.strategy is null
             && !job.continueOnError
@@ -322,7 +324,7 @@ public class YamlPipelineGenerator(
         return variables;
     }
 
-    private static string GenCondition(string? condition) => string.IsNullOrWhiteSpace(condition) || condition.Equals("succeeded()", StringComparison.OrdinalIgnoreCase) ? "succeeded()" : condition;
+    private static string GenCondition(string? condition) => string.IsNullOrWhiteSpace(condition) || condition.Equals(SucceededCondition, StringComparison.OrdinalIgnoreCase) ? SucceededCondition : condition;
 
     /// <summary>
     /// Converts a classic phase or environment name into a YAML job or stage identifier.
@@ -386,7 +388,7 @@ public class YamlPipelineGenerator(
         if (!Release.Artifacts.IsNullOrEmpty())
             _warnings.Add($"{Release.Artifacts.Count} release artifact(s) are not converted, see https://github.com/f2calv/yamlizr/issues/182");
 
-        var stages = new List<(ReleaseDefinitionEnvironment environment, StageAzDO stage)>();
+        var stages = new List<(ReleaseDefinitionEnvironment environment, string stageId, StageAzDO stage)>();
         var usedStageIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var environment in Release.Environments)
         {
@@ -405,19 +407,20 @@ public class YamlPipelineGenerator(
                 Stage = stageName,
                 Variables = variables.IsNullOrEmpty() ? null : variables,
             };
-            stages.Add((environment, stage));
+            stages.Add((environment, stageName, stage));
         }
         var stageNames = stages
             .Where(item => !string.IsNullOrWhiteSpace(item.environment.Name))
             .GroupBy(item => item.environment.Name, StringComparer.OrdinalIgnoreCase)
             .Where(group => group.Count() == 1)
-            .ToDictionary(group => group.Key, group => group.Single().stage.Stage!, StringComparer.OrdinalIgnoreCase);
-        foreach (var (environment, stage) in stages)
+            .ToDictionary(group => group.Key, group => group.Single().stageId, StringComparer.OrdinalIgnoreCase);
+        foreach (var (environment, _, stage) in stages)
             ApplyReleaseStartRule(environment, stage, stageNames);
 
-        var stageById = stages.ToDictionary(item => item.stage.Stage!, item => item.stage, StringComparer.OrdinalIgnoreCase);
-        var cyclicStages = stages.Select(item => item.stage)
-            .Where(stage => DependsOnStage(stage, stage.Stage!, stageById, []))
+        var stageById = stages.ToDictionary(item => item.stageId, item => item.stage, StringComparer.OrdinalIgnoreCase);
+        var cyclicStages = stages
+            .Where(item => DependsOnStage(item.stage, item.stageId, stageById, []))
+            .Select(item => item.stage)
             .ToArray();
         foreach (var stage in cyclicStages)
             DisableStage(stage, "cyclic stage dependencies");
@@ -562,9 +565,8 @@ public class YamlPipelineGenerator(
             };
             job.steps = null;
         }
-        foreach (var job in jobs)
-            if (job.dependsOn is not null)
-                job.dependsOn = [.. job.dependsOn.Select(id => renamedJobIds.TryGetValue(id, out var replacement) ? replacement : id)];
+        foreach (var job in jobs.Where(item => item.dependsOn is not null))
+            job.dependsOn = [.. job.dependsOn.Select(id => renamedJobIds.TryGetValue(id, out var replacement) ? replacement : id)];
     }
 
     private string DescribeGates(ReleaseDefinitionGatesStep? gateStep)
@@ -643,7 +645,7 @@ public class YamlPipelineGenerator(
             [
                 new Step
                 {
-                    condition = GenCondition(condition) == "succeeded()" ? null : GenCondition(condition),//todo: add "succeeded()" as default in Sam's lib
+                    condition = GenCondition(condition) == SucceededCondition ? null : GenCondition(condition),//todo: add "succeeded()" as default in Sam's lib
                     continueOnError = continueOnError,
                     displayName = displayName,
                     env = env is { Count: > 0 } ? [with(env)] : null,

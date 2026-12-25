@@ -8,6 +8,8 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Serialization")]
 public class PipelineSerializationTests
 {
+    private const string AlwaysCondition = "always()";
+
     // https://github.com/f2calv/yamlizr/issues/374
     [Fact]
     public void GitHubActionsConversion_DeploymentJob_DoesNotDropEnvironmentChecks()
@@ -79,7 +81,7 @@ public class PipelineSerializationTests
         var release = YamlizrTestData.ReleaseDefinition("Prod");
         release.Environments[0].Conditions = null;
         var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)release.Environments[0].DeployPhases[0];
-        phase.DeploymentInput.Condition = "always()";
+        phase.DeploymentInput.Condition = AlwaysCondition;
         var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
         Assert.NotNull(pipeline);
 
@@ -101,7 +103,7 @@ public class PipelineSerializationTests
             },
         ];
         var phase = (Microsoft.VisualStudio.Services.ReleaseManagement.WebApi.Contracts.AgentBasedDeployPhase)release.Environments[1].DeployPhases[0];
-        phase.DeploymentInput.Condition = "always()";
+        phase.DeploymentInput.Condition = AlwaysCondition;
         var pipeline = YamlizrTestData.Generator(release, inlineTaskGroups: true).GenPipeline();
         Assert.NotNull(pipeline);
 
@@ -179,7 +181,7 @@ public class PipelineSerializationTests
     {
         var build = YamlizrTestData.BuildDefinition(YamlizrTestData.Step(YamlizrTestData.KnownTaskId));
         var phase = ((Microsoft.TeamFoundation.Build.WebApi.DesignerProcess)build.Process).Phases[0];
-        phase.Condition = "always()";
+        phase.Condition = AlwaysCondition;
         phase.JobTimeoutInMinutes = 30;
         var pipeline = YamlizrTestData.Generator(build, inlineTaskGroups: true).GenPipeline();
         Assert.NotNull(pipeline);
@@ -187,7 +189,7 @@ public class PipelineSerializationTests
         var result = pipeline.ToGitHubActions();
 
         Assert.NotNull(result);
-        Assert.Contains("always()", result);
+        Assert.Contains(AlwaysCondition, result);
         Assert.Contains("timeout-minutes: 30", result);
     }
 

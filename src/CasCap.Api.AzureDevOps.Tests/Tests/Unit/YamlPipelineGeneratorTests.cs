@@ -14,6 +14,12 @@ namespace CasCap.Api.AzureDevOps.Tests.Unit;
 [Trait("Category", "Generation")]
 public class YamlPipelineGeneratorTests
 {
+    private const string SampleTaskReference = "SampleTask@1";
+    private const string ReleaseStartedEvent = "ReleaseStarted";
+    private const string DisabledCondition = "eq(1, 0)";
+    private const string TriggerNone = "trigger: none";
+    private const string PrNone = "pr: none";
+
     // https://github.com/f2calv/yamlizr/issues/374
     [Fact]
     public void GenPipeline_ApprovalsAndGates_ProduceDeploymentJobsAndActionableWarnings()
@@ -58,7 +64,7 @@ public class YamlPipelineGeneratorTests
             Assert.NotNull(job.strategy?.runOnce?.deploy?.steps);
             Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.download == "none");
             Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.checkout == "self");
-            Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.task == "SampleTask@1");
+            Assert.Contains(job.strategy.runOnce.deploy.steps, step => step.task == SampleTaskReference);
         });
         Assert.Equal([stage.Jobs[0].deployment], stage.Jobs[1].dependsOn);
         var warnings = string.Join("\n", generator.Warnings);
@@ -91,7 +97,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        var job = Assert.Single(Assert.Single(pipeline.Stages).Jobs!);
+        var job = Assert.Single(JobsOf(Assert.Single(pipeline.Stages)));
         Assert.Null(job.deployment);
         Assert.NotNull(job.job);
     }
@@ -112,7 +118,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.NotNull(Assert.Single(Assert.Single(pipeline.Stages).Jobs!).deployment);
+        Assert.NotNull(Assert.Single(JobsOf(Assert.Single(pipeline.Stages))).deployment);
         Assert.Contains(generator.Warnings, warning => warning.Contains("unknown gate type", StringComparison.OrdinalIgnoreCase));
         if (postDeployment)
             Assert.Contains(generator.Warnings, warning => warning.Contains("next stage", StringComparison.OrdinalIgnoreCase));
@@ -133,7 +139,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        var jobs = Assert.Single(pipeline.Stages).Jobs!;
+        var jobs = JobsOf(Assert.Single(pipeline.Stages));
         Assert.False(string.Equals("deploy", jobs[0].deployment, StringComparison.OrdinalIgnoreCase));
         Assert.False(string.Equals(jobs[0].deployment, jobs[1].deployment, StringComparison.OrdinalIgnoreCase));
         Assert.Equal([jobs[0].deployment], jobs[1].dependsOn);
@@ -158,7 +164,7 @@ public class YamlPipelineGeneratorTests
         Assert.NotNull(pipeline);
         var yaml = pipeline.ToString();
         Assert.Contains("deployment:", yaml);
-        Assert.Contains(inlineTaskGroups ? "SampleTask@1" : "SampleGroup-v1.yml", yaml);
+        Assert.Contains(inlineTaskGroups ? SampleTaskReference : "SampleGroup-v1.yml", yaml);
     }
 
     // https://github.com/f2calv/yamlizr/issues/427, reported by @adamency.
@@ -168,8 +174,8 @@ public class YamlPipelineGeneratorTests
     public void GenPipeline_ReleaseStartRules_KeepParallelSequentialAndFanInDependencies(bool inlineTaskGroups)
     {
         var release = YamlizrTestData.ReleaseDefinition("Dev", "Test", "Staging", "Prod");
-        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" }];
-        release.Environments[1].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" }];
+        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = ReleaseStartedEvent, Value = "" }];
+        release.Environments[1].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = ReleaseStartedEvent, Value = "" }];
         release.Environments[2].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = "Dev", Value = "4" }];
         release.Environments[3].Conditions =
         [
@@ -183,10 +189,10 @@ public class YamlPipelineGeneratorTests
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
         Assert.Equal(4, pipeline.Stages.Length);
-        Assert.Empty(pipeline.Stages[0].DependsOn!);
-        Assert.Empty(pipeline.Stages[1].DependsOn!);
-        Assert.Equal(["Dev"], pipeline.Stages[2].DependsOn!);
-        Assert.Equal(["Test", "Staging"], pipeline.Stages[3].DependsOn!);
+        Assert.Empty(DependenciesOf(pipeline.Stages[0]));
+        Assert.Empty(DependenciesOf(pipeline.Stages[1]));
+        Assert.Equal(["Dev"], DependenciesOf(pipeline.Stages[2]));
+        Assert.Equal(["Test", "Staging"], DependenciesOf(pipeline.Stages[3]));
         Assert.DoesNotContain(generator.Warnings, warning => warning.Contains("concurrently"));
         Assert.Contains("dependsOn: []", pipeline.ToString());
     }
@@ -218,7 +224,7 @@ public class YamlPipelineGeneratorTests
         var release = YamlizrTestData.ReleaseDefinition("Prod");
         release.Environments[0].Conditions =
         [
-            new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" },
+            new Condition { ConditionType = ConditionType.Event, Name = ReleaseStartedEvent, Value = "" },
             new Condition { ConditionType = ConditionType.Artifact, Name = "sample", Value = "main" },
         ];
         var generator = YamlizrTestData.Generator(release);
@@ -227,7 +233,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
+        Assert.Equal(DisabledCondition, Assert.Single(pipeline.Stages).Condition);
         Assert.Contains(generator.Warnings, warning => warning.Contains("Artifact", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -238,7 +244,7 @@ public class YamlPipelineGeneratorTests
     public void GenPipeline_UnconvertibleStageDependency_FailsClosed(string dependency, string status)
     {
         var release = YamlizrTestData.ReleaseDefinition("Dev", "Prod");
-        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = "ReleaseStarted", Value = "" }];
+        release.Environments[0].Conditions = [new Condition { ConditionType = ConditionType.Event, Name = ReleaseStartedEvent, Value = "" }];
         release.Environments[1].Conditions = [new Condition { ConditionType = ConditionType.EnvironmentState, Name = dependency, Value = status }];
         var generator = YamlizrTestData.Generator(release);
 
@@ -246,7 +252,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.Equal("eq(1, 0)", pipeline.Stages[1].Condition);
+        Assert.Equal(DisabledCondition, pipeline.Stages[1].Condition);
         Assert.NotEmpty(generator.Warnings);
     }
 
@@ -263,7 +269,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.All(pipeline.Stages, stage => Assert.Equal("eq(1, 0)", stage.Condition));
+        Assert.All(pipeline.Stages, stage => Assert.Equal(DisabledCondition, stage.Condition));
         Assert.Contains(generator.Warnings, warning => warning.Contains("cycl", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -284,7 +290,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
+        Assert.Equal(DisabledCondition, Assert.Single(pipeline.Stages).Condition);
         Assert.Contains(generator.Warnings, warning =>
             warning.Contains(schedule ? "schedule" : "trigger", StringComparison.OrdinalIgnoreCase));
     }
@@ -301,7 +307,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
+        Assert.Equal(DisabledCondition, Assert.Single(pipeline.Stages).Condition);
         Assert.Contains(generator.Warnings, warning => warning.Contains("missing", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -336,7 +342,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Stages);
-        Assert.Equal("eq(1, 0)", pipeline.Stages[2].Condition);
+        Assert.Equal(DisabledCondition, pipeline.Stages[2].Condition);
         Assert.Contains(generator.Warnings, warning => warning.Contains("unresolved", StringComparison.OrdinalIgnoreCase));
     }
 
@@ -426,14 +432,15 @@ public class YamlPipelineGeneratorTests
         if (release)
         {
             var stage = Assert.Single(Assert.IsType<StageAzDO[]>(pipeline.Stages));
-            Assert.Empty(stage.DependsOn!);
-            Assert.Single(Assert.Single(stage.Jobs!).steps!);
+            Assert.Empty(DependenciesOf(stage));
+            Assert.Single(Assert.Single(JobsOf(stage)).steps);
         }
         else
         {
             Assert.Null(pipeline.Stages);
             Assert.Null(pipeline.Jobs);
-            Assert.Single(pipeline.Steps!);
+            Assert.NotNull(pipeline.Steps);
+            Assert.Single(pipeline.Steps);
         }
     }
 
@@ -453,8 +460,8 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         var yaml = pipeline.ToString();
-        Assert.Contains("trigger: none", yaml);
-        Assert.Contains("pr: none", yaml);
+        Assert.Contains(TriggerNone, yaml);
+        Assert.Contains(PrNone, yaml);
     }
 
     // https://github.com/f2calv/yamlizr/issues/428
@@ -467,9 +474,9 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         var yaml = pipeline.ToString();
-        Assert.Contains("trigger: none", yaml);
-        Assert.Contains("pr: none", yaml);
-        Assert.Contains(inlineTaskGroups ? "SampleTask@1" : "SampleGroup-v1.yml", yaml);
+        Assert.Contains(TriggerNone, yaml);
+        Assert.Contains(PrNone, yaml);
+        Assert.Contains(inlineTaskGroups ? SampleTaskReference : "SampleGroup-v1.yml", yaml);
     }
 
     // https://github.com/f2calv/yamlizr/issues/428
@@ -485,8 +492,8 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.Contains(generator.Warnings, warning => warning.Contains("Schedule") && warning.Contains("PullRequest"));
-        Assert.Contains("trigger: none", pipeline.ToString());
-        Assert.Contains("pr: none", pipeline.ToString());
+        Assert.Contains(TriggerNone, pipeline.ToString());
+        Assert.Contains(PrNone, pipeline.ToString());
     }
 
     // https://github.com/f2calv/yamlizr/issues/428
@@ -505,8 +512,8 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.Contains(generator.Warnings, warning => warning.Contains("ArtifactSource") && warning.Contains("Schedule"));
-        Assert.Contains("trigger: none", pipeline.ToString());
-        Assert.Contains("pr: none", pipeline.ToString());
+        Assert.Contains(TriggerNone, pipeline.ToString());
+        Assert.Contains(PrNone, pipeline.ToString());
     }
 
     // https://github.com/f2calv/yamlizr/issues/428
@@ -539,8 +546,8 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Trigger);
-        Assert.Contains("pr: none", pipeline.ToString());
-        Assert.DoesNotContain("trigger: none", pipeline.ToString());
+        Assert.Contains(PrNone, pipeline.ToString());
+        Assert.DoesNotContain(TriggerNone, pipeline.ToString());
         Assert.Contains("branches:", pipeline.ToString());
         Assert.Contains("archive/*", pipeline.ToString());
         Assert.Contains("paths:", pipeline.ToString());
@@ -594,7 +601,7 @@ public class YamlPipelineGeneratorTests
         Assert.NotNull(pipeline);
         Assert.NotNull(pipeline.Steps);
         var step = Assert.Single(pipeline.Steps);
-        Assert.Equal("SampleTask@1", step.task);
+        Assert.Equal(SampleTaskReference, step.task);
         Assert.Equal("sample step", step.displayName);
         Assert.Empty(generator.Warnings);
     }
@@ -648,9 +655,9 @@ public class YamlPipelineGeneratorTests
     }
 
     [Theory]
-    [InlineData("1.*", "SampleTask@1")]
-    [InlineData("1.2.3", "SampleTask@1")]
-    [InlineData("1.0", "SampleTask@1")]
+    [InlineData("1.*", SampleTaskReference)]
+    [InlineData("1.2.3", SampleTaskReference)]
+    [InlineData("1.0", SampleTaskReference)]
     public void GenPipeline_VersionSpecForms_ResolveToTheMajorVersion(string versionSpec, string expected)
     {
         var generator = YamlizrTestData.Generator(
@@ -809,7 +816,7 @@ public class YamlPipelineGeneratorTests
 
         Assert.NotNull(pipeline);
         var stage = Assert.Single(Assert.IsType<StageAzDO[]>(pipeline.Stages));
-        Assert.Single(Assert.Single(stage.Jobs!).steps!);
+        Assert.Single(Assert.Single(JobsOf(stage)).steps);
         Assert.Contains(generator.Warnings, p =>
             p.Contains("deploy phase(s) that are not") && p.Contains("AgentBasedDeployment"));
     }
@@ -830,5 +837,17 @@ public class YamlPipelineGeneratorTests
             DeployPhaseTypes.AgentBasedDeployment);
 
         Assert.Throws<InvalidOperationException>(generator.GenPipeline);
+    }
+
+    private static Job[] JobsOf(StageAzDO stage)
+    {
+        Assert.NotNull(stage.Jobs);
+        return stage.Jobs;
+    }
+
+    private static string[] DependenciesOf(StageAzDO stage)
+    {
+        Assert.NotNull(stage.DependsOn);
+        return stage.DependsOn;
     }
 }

@@ -130,6 +130,24 @@ public static class YamlizrTestData
             inlineTaskGroups,
             DeployPhaseTypes.AgentBasedDeployment);
 
+    /// <summary>Creates a generator over a release definition with no task groups or variable groups.</summary>
+    public static YamlPipelineGenerator Generator(
+        ReleaseDefinition release,
+        Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null,
+        bool inlineTaskGroups = false,
+        Dictionary<int, VariableGroup>? variableGroupMap = null,
+        bool targetServer = false)
+        => new(
+            null,
+            release,
+            taskMap ?? TaskMap(),
+            [],
+            new ConcurrentDictionary<TaskGroupVersion, Template>(),
+            variableGroupMap ?? [],
+            inlineTaskGroups,
+            DeployPhaseTypes.AgentBasedDeployment,
+            targetServer);
+
     /// <summary>Creates a generator with an installed task group containing one installed task.</summary>
     public static YamlPipelineGenerator GeneratorWithTaskGroup(bool inlineTaskGroups, ReleaseDefinition? release = null)
     {
@@ -270,22 +288,4 @@ public static class YamlizrTestData
         definition.Environments.Add(environment);
         return definition;
     }
-
-    /// <summary>Creates a generator over a release definition with no task groups or variable groups.</summary>
-    public static YamlPipelineGenerator Generator(
-        ReleaseDefinition release,
-        Dictionary<Guid, Dictionary<int, TaskObj>>? taskMap = null,
-        bool inlineTaskGroups = false,
-        Dictionary<int, VariableGroup>? variableGroupMap = null,
-        bool targetServer = false)
-        => new(
-            null,
-            release,
-            taskMap ?? TaskMap(),
-            [],
-            new ConcurrentDictionary<TaskGroupVersion, Template>(),
-            variableGroupMap ?? [],
-            inlineTaskGroups,
-            DeployPhaseTypes.AgentBasedDeployment,
-            targetServer);
 }
