@@ -76,6 +76,10 @@ It asserts at least one conversion and no preview rejections; a null conversion 
 the loop, so it does not prove every matching definition converted. Preview acceptance proves parsing,
 not semantic equivalence, runtime success or preservation of approvals and gates.
 
+Deployment-job previews require the referenced environments to exist and be authorized for the
+validation pipeline. The default release fixture uses `Test` and `Prod`; the synthetic deployment
+test uses `Prod`. A missing or unauthorized environment causes preview rejection.
+
 The fixtures are provisioned by
 [New-FixtureDefinitions.ps1](../../.scripts/New-FixtureDefinitions.ps1)
 ([script guide](../../.scripts/README.md)),
