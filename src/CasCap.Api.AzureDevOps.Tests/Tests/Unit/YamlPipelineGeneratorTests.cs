@@ -45,7 +45,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         var stage = Assert.Single(pipeline.Stages);
         Assert.NotNull(stage.Jobs);
         Assert.Equal(2, stage.Jobs.Length);
@@ -88,7 +89,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = YamlizrTestData.Generator(release).GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         var job = Assert.Single(Assert.Single(pipeline.Stages).Jobs!);
         Assert.Null(job.deployment);
         Assert.NotNull(job.job);
@@ -108,7 +110,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.NotNull(Assert.Single(Assert.Single(pipeline.Stages).Jobs!).deployment);
         Assert.Contains(generator.Warnings, warning => warning.Contains("unknown gate type", StringComparison.OrdinalIgnoreCase));
         if (postDeployment)
@@ -128,7 +131,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         var jobs = Assert.Single(pipeline.Stages).Jobs!;
         Assert.False(string.Equals("deploy", jobs[0].deployment, StringComparison.OrdinalIgnoreCase));
         Assert.False(string.Equals(jobs[0].deployment, jobs[1].deployment, StringComparison.OrdinalIgnoreCase));
@@ -176,7 +180,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Equal(4, pipeline.Stages.Length);
         Assert.Empty(pipeline.Stages[0].DependsOn!);
         Assert.Empty(pipeline.Stages[1].DependsOn!);
@@ -198,7 +203,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Single(pipeline.Stages);
         var yaml = pipeline.ToString();
         Assert.Contains(server ? "condition: eq(1, 0)" : "trigger: manual", yaml);
@@ -219,7 +225,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
         Assert.Contains(generator.Warnings, warning => warning.Contains("Artifact", StringComparison.OrdinalIgnoreCase));
     }
@@ -237,7 +244,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Equal("eq(1, 0)", pipeline.Stages[1].Condition);
         Assert.NotEmpty(generator.Warnings);
     }
@@ -253,7 +261,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.All(pipeline.Stages, stage => Assert.Equal("eq(1, 0)", stage.Condition));
         Assert.Contains(generator.Warnings, warning => warning.Contains("cycl", StringComparison.OrdinalIgnoreCase));
     }
@@ -273,7 +282,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
         Assert.Contains(generator.Warnings, warning =>
             warning.Contains(schedule ? "schedule" : "trigger", StringComparison.OrdinalIgnoreCase));
@@ -289,7 +299,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Equal("eq(1, 0)", Assert.Single(pipeline.Stages).Condition);
         Assert.Contains(generator.Warnings, warning => warning.Contains("missing", StringComparison.OrdinalIgnoreCase));
     }
@@ -306,7 +317,8 @@ public class YamlPipelineGeneratorTests
         ];
         var pipeline = YamlizrTestData.Generator(release).GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         var ids = pipeline.Stages.Take(2).Select(stage => stage.Stage).ToArray();
         Assert.Equal(2, ids.Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.Equal(ids, pipeline.Stages[2].DependsOn);
@@ -322,7 +334,8 @@ public class YamlPipelineGeneratorTests
 
         var pipeline = generator.GenPipeline();
 
-        Assert.NotNull(pipeline?.Stages);
+        Assert.NotNull(pipeline);
+        Assert.NotNull(pipeline.Stages);
         Assert.Equal("eq(1, 0)", pipeline.Stages[2].Condition);
         Assert.Contains(generator.Warnings, warning => warning.Contains("unresolved", StringComparison.OrdinalIgnoreCase));
     }

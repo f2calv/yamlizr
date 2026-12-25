@@ -75,7 +75,7 @@ public class FixtureConversionTests : TestBase
             if (yaml is null) continue;
 
             converted++;
-            if (!await Validate(yaml, cancellationToken)) rejected++;
+            rejected += await CountRejection(yaml, cancellationToken);
         }
 
         foreach (var reference in await releaseClient.GetReleaseDefinitionsAsync(ProjectName, cancellationToken: cancellationToken))
@@ -88,7 +88,7 @@ public class FixtureConversionTests : TestBase
             if (yaml is null) continue;
 
             converted++;
-            if (!await Validate(yaml, cancellationToken)) rejected++;
+            rejected += await CountRejection(yaml, cancellationToken);
         }
 
         Assert.True(converted > 0, $"No definitions named '{FixturePrefix}*' were found, so nothing was validated.");
@@ -115,12 +115,12 @@ public class FixtureConversionTests : TestBase
         return generator.GenPipeline()?.ToString();
     }
 
-    private async Task<bool> Validate(string yaml, CancellationToken cancellationToken)
+    private async Task<int> CountRejection(string yaml, CancellationToken cancellationToken)
     {
         var result = await ApiSvc.Validate(
             OrganisationUri, ProjectName, ValidationPipelineId, yaml, cancellationToken);
 
-        return result.IsValid;
+        return result.IsValid ? 0 : 1;
     }
 
     private async Task<Dictionary<Guid, Dictionary<int, TaskObj>>> GetTaskMap(

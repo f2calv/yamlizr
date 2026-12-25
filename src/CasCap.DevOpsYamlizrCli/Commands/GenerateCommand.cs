@@ -368,7 +368,7 @@ internal class GenerateCommand(
                         foreach (var warning in pipeline.GetGitHubActionsWarnings())
                             warnings.Enqueue($"definition id {Id} '{Name}': {warning}");
                         var gitHubDefPath = Path.Combine(gitHubPath, filename);
-                        File.WriteAllText(gitHubDefPath, gitHubYAML);
+                        await File.WriteAllTextAsync(gitHubDefPath, gitHubYAML);
                         count++;
                     }
                 }

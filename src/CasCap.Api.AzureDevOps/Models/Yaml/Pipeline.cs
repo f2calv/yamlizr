@@ -50,11 +50,11 @@ public class Pipeline
 
     /// <summary>Continuous integration trigger in its Azure Pipelines scalar-or-mapping form.</summary>
     [YamlMember(Alias = "trigger")]
-    public object? SerializedTrigger => Trigger is not null ? Trigger : DisableImpliedTrigger ? "none" : null;
+    public object? SerializedTrigger => (object?)Trigger ?? (DisableImpliedTrigger ? "none" : null);
 
     /// <summary>Pull request trigger in its Azure Pipelines scalar-or-mapping form.</summary>
     [YamlMember(Alias = "pr")]
-    public object? SerializedPr => Pr is not null ? Pr : DisableImpliedPr ? "none" : null;
+    public object? SerializedPr => (object?)Pr ?? (DisableImpliedPr ? "none" : null);
 
     /// <summary>Scheduled triggers.</summary>
     [YamlMember(Alias = "schedules")]

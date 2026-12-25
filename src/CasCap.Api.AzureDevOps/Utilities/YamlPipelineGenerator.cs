@@ -469,6 +469,14 @@ public class YamlPipelineGenerator(
             return;
         }
 
+        ApplyStageDependencies(conditions, stage, stageNames);
+    }
+
+    private void ApplyStageDependencies(
+        IList<Condition> conditions,
+        StageAzDO stage,
+        Dictionary<string, string> stageNames)
+    {
         var dependencies = new List<string>();
         foreach (var condition in conditions)
         {
